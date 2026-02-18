@@ -1,0 +1,14 @@
+[project]
+name = "ha-pyscript"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "git-filter-repo>=2.47.0",
+    "hass-pyscript-kernel>=1.0.0",
+    "homeassistant>=2026.2.2",
+    "jupyter>=1.1.1",
+    "nbstripout>=0.9.0",
+    "pre-commit>=4.5.1",
+]

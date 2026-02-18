@@ -1,0 +1,9 @@
+**/__pycache__/
+
+tmp/
+originals/
+sources/
+pyscript_tutorial.ipynb
+script.yaml
+*.skill
+sync.sh
