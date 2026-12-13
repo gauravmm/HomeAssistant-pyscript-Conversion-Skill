@@ -13,7 +13,7 @@ Outputs:
 
 The script clusters automations by shared trigger entities and shared
 target entities, then prints suggested file groupings and skeleton code.
-Claude should review the groups, merge where appropriate, and fill in
+The agent should review the groups, merge where appropriate, and fill in
 the actual conversion logic.
 
 When --stubs is provided (or modules/stubs/pyscript_generated.py exists),
@@ -30,6 +30,8 @@ is generated from HA Developer Tools → Template using:
 """
 
 import sys
+import keyword
+import math
 import re
 import argparse
 from pathlib import Path
@@ -92,16 +94,14 @@ def load_uuid_lookup(csv_path: Path) -> dict[str, list[str]]:
     if not csv_path.exists():
         return {}
     for line in csv_path.read_text().splitlines():
-        line = line.strip()
-        if not line:
+        eid, *ids = line.split(",")
+        if "." not in eid:
             continue
-        parts = line.split(",", 1)
-        if len(parts) != 2:
-            continue
-        entity_id = parts[0].strip()
-        device_uuid = parts[1].strip().replace("-", "").lower()
-        if device_uuid and is_uuid(device_uuid) and "." in entity_id:
-            device_map[device_uuid].append(entity_id)
+        # Device ID (possibly many entities), optional exact registry entry ID.
+        for raw in ids[:2]:
+            key = raw.strip().replace("-", "").lower()
+            if is_uuid(key) and eid.strip() not in device_map[key]:
+                device_map[key].append(eid.strip())
     return dict(device_map)
 
 
@@ -128,8 +128,7 @@ def _resolve_entity_id(
     # Prefer domain-filtered matches when domain is known
     if domain and matches:
         domain_matches = [e for e in matches if e.startswith(domain + ".")]
-        if domain_matches:
-            matches = domain_matches
+        matches = domain_matches
 
     if len(matches) == 1:
         return matches[0], matches  # Auto-resolved to a single entity
@@ -163,22 +162,54 @@ def _uuid_todo(raw_eid: str, resolved_eid: str, candidates: list[str]) -> str:
 
 def slugify(text: str) -> str:
     """Convert a string to a snake_case Python identifier."""
-    text = text.lower().strip()
+    text = str(text).lower().strip()
     text = re.sub(r"[^a-z0-9]+", "_", text)
     text = re.sub(r"_+", "_", text).strip("_")
     # Ensure it doesn't start with a digit
-    if text and text[0].isdigit():
+    if keyword.iskeyword(text) or (text and text[0].isdigit()):
         text = "fn_" + text
     return text or "unnamed"
 
 
-def delay_to_seconds(delay: dict) -> float:
-    """Convert a YAML delay dict to seconds."""
-    h = delay.get("hours", 0) or 0
-    m = delay.get("minutes", 0) or 0
-    s = delay.get("seconds", 0) or 0
-    ms = delay.get("milliseconds", 0) or 0
-    return h * 3600 + m * 60 + s + ms / 1000
+def delay_to_seconds(delay):
+    if isinstance(delay, dict):
+        scale = {"hours": 3600, "minutes": 60, "seconds": 1, "milliseconds": 0.001}
+        seconds = sum(float(v) * scale[k] for k, v in delay.items())
+    elif isinstance(delay, str) and ":" in delay:
+        parts = delay.split(":")
+        if len(parts) not in (2, 3):
+            raise ValueError("unsupported duration")
+        seconds = sum(float(v) * scale for v, scale in zip(parts, (3600, 60, 1)))
+    else:
+        seconds = float(delay)
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError("invalid duration")
+    return seconds
+
+
+class AutomationLoader(yaml.SafeLoader):
+    """Keep HA state words like on/off and timestamps like 20:30:00 as strings."""
+
+
+AutomationLoader.yaml_implicit_resolvers = {
+    k: [
+        item
+        for item in items
+        if item[0]
+        not in (
+            "tag:yaml.org,2002:bool",
+            "tag:yaml.org,2002:int",
+            "tag:yaml.org,2002:timestamp",
+        )
+    ]
+    for k, items in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+AutomationLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool", re.compile("^(true|false)$", re.I), list("tTfF")
+)
+AutomationLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:int", re.compile(r"^[-+]?(0|[1-9][0-9]*)$"), list("+-0123456789")
+)
 
 
 def extract_entity_ids(obj, result=None):
@@ -193,20 +224,25 @@ def extract_entity_ids(obj, result=None):
         for item in obj:
             extract_entity_ids(item, result)
     elif isinstance(obj, dict):
-        for v in obj.values():
-            extract_entity_ids(v, result)
+        for key, v in obj.items():
+            if key not in ("action", "service", "alias", "description"):
+                extract_entity_ids(v, result)
     return result
 
 
 def extract_trigger_entities(automation: dict) -> set:
     """Extract entity_ids mentioned in triggers."""
-    return extract_entity_ids(automation.get("triggers", []) or [])
+    return extract_entity_ids(
+        automation.get("triggers", automation.get("trigger", [])) or []
+    )
 
 
 def extract_target_entities(automation: dict) -> set:
     """Extract entity_ids mentioned in actions and conditions."""
-    return extract_entity_ids(automation.get("actions", []) or []) | extract_entity_ids(
-        automation.get("conditions", []) or []
+    return extract_entity_ids(
+        automation.get("actions", automation.get("action", [])) or []
+    ) | extract_entity_ids(
+        automation.get("conditions", automation.get("condition", [])) or []
     )
 
 
@@ -252,8 +288,8 @@ def cluster_automations(automations: list) -> list[list[dict]]:
 
     # Union automations that share target entities (lighter connection)
     for eid, indices in target_map.items():
-        if len(indices) > 1:
-            union(indices[0], indices[1])
+        for index in indices[1:]:
+            union(indices[0], index)
 
     # Collect groups
     groups: dict[int, list[dict]] = defaultdict(list)
@@ -269,7 +305,7 @@ def suggest_filename(group: list[dict]) -> str:
     # Find common prefix words
     word_counts: dict[str, int] = defaultdict(int)
     for alias in aliases:
-        words = re.findall(r"[A-Za-z]+", alias)
+        words = re.findall(r"[A-Za-z]+", str(alias))
         for w in words:
             word_counts[w.lower()] += 1
     # Take words that appear in most automations
@@ -301,46 +337,55 @@ def render_trigger(
     ttype = trig.get("trigger", trig.get("platform", ""))
     lines = []
 
-    if ttype == "state":
-        entities = trig.get("entity_id", [])
-        if isinstance(entities, str):
-            entities = [entities]
-        to_val = trig.get("to")
-        from_val = trig.get("from")
-        for raw_eid in entities:
-            resolved, candidates = _resolve_entity_id(raw_eid, uuid_lookup)
-            eid = resolved
-            todo = _uuid_todo(raw_eid, eid, candidates)
-            if to_val is not None:
-                expr = f"\"{eid} == '{to_val}'\""
-            elif from_val is not None:
-                expr = f"\"{eid}.old == '{from_val}'\""
+    if any(
+        k in trig for k in ("not_from", "not_to", "value_template", "id", "variables")
+    ):
+        raise ValueError("manual trigger filter or ID")
+    if "for" in trig and ttype not in ("state", "numeric_state"):
+        raise ValueError("manual trigger duration")
+    if ttype in ("state", "numeric_state"):
+        entities = trig["entity_id"]
+        hold = ""
+        if "for" in trig:
+            hold = f", state_hold={delay_to_seconds(trig['for']):g}"
+        if ttype == "numeric_state":
+            hold += ", state_hold_false=0"
+        for raw in [entities] if isinstance(entities, str) else entities:
+            eid, candidates = _resolve_entity_id(raw, uuid_lookup)
+            todo = _uuid_todo(raw, eid, candidates)
+            if "attribute" in trig:
+                eid += "." + trig["attribute"]
+            parts = []
+            if ttype == "numeric_state":
+                parts.append(f"{eid} not in (None, 'unknown', 'unavailable', '')")
+                for key, op in (("above", ">"), ("below", "<")):
+                    if key in trig:
+                        parts.append(f"float({eid}) {op} {float(trig[key])!r}")
             else:
-                expr = f'"{eid}"'
-            lines.append(f"{indent}@state_trigger({expr}){todo}")
-
-    elif ttype == "numeric_state":
-        entities = trig.get("entity_id", [])
-        if isinstance(entities, str):
-            entities = [entities]
-        above = trig.get("above")
-        below = trig.get("below")
-        all_parts = []
-        for raw_eid in entities:
-            resolved, candidates = _resolve_entity_id(raw_eid, uuid_lookup)
-            eid = resolved
-            todo = _uuid_todo(raw_eid, eid, candidates)
-            conds = []
-            if below is not None:
-                conds.append(f"float({eid}) < {below}")
-            if above is not None:
-                conds.append(f"float({eid}) > {above}")
-            if conds:
-                all_parts.append((" and ".join(conds), todo))
-        if all_parts:
-            expr = " or ".join(f"({p})" for p, _ in all_parts)
-            todo_comments = "".join(t for _, t in all_parts if t)
-            lines.append(f'{indent}@state_trigger("{expr}"){todo_comments}')
+                for key, name in (("from", eid + ".old"), ("to", eid)):
+                    val = trig.get(key)
+                    if val is not None:
+                        op = "in" if isinstance(val, list) else "=="
+                        if "attribute" not in trig:
+                            val = (
+                                [str(v) for v in val]
+                                if isinstance(val, list)
+                                else str(val)
+                            )
+                        parts.append(f"{name} {op} {val!r}")
+                if (
+                    not parts
+                    and "to" not in trig
+                    and "from" not in trig
+                    and "attribute" not in trig
+                ):
+                    todo += "  # TODO: check attribute-only changes"
+                if not parts and hold:
+                    todo += "  # TODO: implement duration for any change"
+                if "from" in trig and "attribute" in trig:
+                    todo += "  # TODO: verify previous attribute"
+            expr = " and ".join(parts) or eid
+            lines.append(f"{indent}@state_trigger({expr!r}{hold}){todo}")
 
     elif ttype == "time":
         at = trig.get("at", "00:00:00")
@@ -350,15 +395,11 @@ def render_trigger(
         h = trig.get("hours", "*")
         m = trig.get("minutes", "*")
         s = trig.get("seconds", "0")
-        # Convert /N notation
-        if isinstance(s, str) and s.startswith("/"):
-            # pyscript cron doesn't support /N for seconds; use period instead
-            interval = s[1:]
-            lines.append(
-                f'{indent}@time_trigger("period(0:00, {interval} sec)")  # TODO: verify period spec'
-            )
-        else:
-            lines.append(f'{indent}@time_trigger("cron({m} {h} * * *)")')
+        if str(s) != "0" or any(str(x).startswith("/") for x in (h, m)):
+            raise ValueError("verify time pattern cadence")
+        if "hours" in trig and "minutes" not in trig:
+            m = 0
+        lines.append(f'{indent}@time_trigger("cron({m} {h} * * *)")')
 
     elif ttype == "sun":
         event = trig.get("event", "sunset")
@@ -373,22 +414,9 @@ def render_trigger(
     elif ttype == "event":
         event_type = trig.get("event_type", "")
         event_data = trig.get("event_data", {}) or {}
-        if event_type == "timer.finished":
-            timer_eid = event_data.get("entity_id", "")
-            lines.append(
-                f'{indent}@event_trigger("timer.finished", "entity_id == \'{timer_eid}\'")'
-            )
-        elif event_type == "zha_event":
-            device_id = event_data.get("device_id", "")
-            command = event_data.get("command", "")
-            lines.append(
-                f'{indent}@event_trigger("zha_event", '
-                f"\"device_id == '{device_id}' and command == '{command}'\")"
-            )
-        else:
-            lines.append(
-                f'{indent}@event_trigger("{event_type}")  # TODO: add event_data filter if needed'
-            )
+        filters = " and ".join(f"{k} == {v!r}" for k, v in event_data.items())
+        args = f", {filters!r}" if filters else ""
+        lines.append(f"{indent}@event_trigger({event_type!r}{args})")
 
     elif ttype == "device":
         domain = trig.get("domain", "")
@@ -463,15 +491,25 @@ def condition_expr(
     uuid_lookup = uuid_lookup or {}
     ctype = cond.get("condition", "")
 
+    if cond.get("enabled", True) is not True:
+        raise ValueError("nested disabled condition")
+    if (
+        "value_template" in cond
+        or "for" in cond
+        or "attribute" in cond
+        or isinstance(cond.get("entity_id"), list)
+    ):
+        raise ValueError("manual condition")
     if ctype == "state":
         raw_eid = cond.get("entity_id", "")
         resolved, _candidates = _resolve_entity_id(raw_eid, uuid_lookup)
         eid = resolved
-        state = cond.get("state")
+        if is_uuid(eid):
+            raise ValueError(f"unresolved state condition {eid}")
+        state = cond["state"]
         if isinstance(state, list):
-            states_str = ", ".join(f"'{s}'" for s in state)
-            return f"{eid} in [{states_str}]"
-        return f"{eid} == '{state}'"
+            return f"{eid} in {[str(s) for s in state]!r}"
+        return f"{eid} == {str(state)!r}"
 
     elif ctype == "numeric_state":
         raw_eid = cond.get("entity_id", "")
@@ -479,11 +517,13 @@ def condition_expr(
         eid = resolved
         above = cond.get("above")
         below = cond.get("below")
-        parts = []
+        if is_uuid(eid):
+            raise ValueError(f"unresolved numeric condition {eid}")
+        parts = [f"{eid} not in (None, 'unknown', 'unavailable', '')"]
         if above is not None:
-            parts.append(f"float({eid}) > {above}")
+            parts.append(f"float({eid}) > {float(above)!r}")
         if below is not None:
-            parts.append(f"float({eid}) < {below}")
+            parts.append(f"float({eid}) < {float(below)!r}")
         return " and ".join(parts) if parts else "True"
 
     elif ctype == "device":
@@ -491,15 +531,16 @@ def condition_expr(
         raw_eid = cond.get("entity_id", "")
         resolved, _candidates = _resolve_entity_id(raw_eid, uuid_lookup)
         eid = resolved
-        if "is_on" in dev_type:
+        if is_uuid(eid):
+            raise ValueError(f"unresolved device condition {eid}")
+        if dev_type == "is_on":
             return f"{eid} == 'on'"
-        elif "is_off" in dev_type:
+        elif dev_type == "is_off":
             return f"{eid} == 'off'"
-        return f"True  # TODO: device condition type={dev_type!r} entity={eid!r}"
+        raise ValueError(f"device condition {dev_type}")
 
     elif ctype == "template":
-        tmpl = cond.get("value_template", "")
-        return f"True  # TODO: convert template: {tmpl!r}"
+        raise ValueError("template condition")
 
     elif ctype == "or":
         parts = [
@@ -520,11 +561,11 @@ def condition_expr(
             f"({condition_expr(c, stubs, uuid_lookup)})"
             for c in cond.get("conditions", [])
         ]
-        inner = " and ".join(parts) if parts else "True"
+        inner = " or ".join(parts) if parts else "True"
         return f"not ({inner})"
 
     else:
-        return f"True  # TODO: condition type={ctype!r}"
+        raise ValueError(f"condition {ctype}")
 
 
 def render_condition(
@@ -548,23 +589,7 @@ def render_condition(
 
 def data_args(data: dict) -> list[str]:
     """Format a YAML data dict as keyword argument strings."""
-    args = []
-    for k, v in (data or {}).items():
-        if isinstance(v, str):
-            args.append(f"{k}='{v}'")
-        else:
-            args.append(f"{k}={v!r}")
-    return args
-
-
-def entity_candidates(domain: str, stubs: dict) -> str:
-    """Return a short hint string listing known entities in domain."""
-    names = stubs.get(domain, [])
-    if not names:
-        return ""
-    sample = names[:5]
-    more = f" (+{len(names) - 5} more)" if len(names) > 5 else ""
-    return f"{domain}." + f", {domain}.".join(sample) + more
+    return [f"{k}={v!r}" for k, v in (data or {}).items()]
 
 
 def render_action(
@@ -578,6 +603,14 @@ def render_action(
     uuid_lookup = uuid_lookup or {}
     lines = []
 
+    if action.get("enabled", True) is False:
+        return f"{indent}pass  # DISABLED action: {action!r}"
+
+    if any(
+        key in action
+        for key in ("continue_on_error", "response_variable", "data_template")
+    ):
+        raise ValueError("manual action options")
     # delay
     if "delay" in action:
         secs = delay_to_seconds(action["delay"])
@@ -625,7 +658,7 @@ def render_action(
     # repeat
     if "repeat" in action:
         repeat = action["repeat"]
-        count = repeat.get("count", 1)
+        count = int(repeat["count"])
         seq = repeat.get("sequence", [])
         lines.append(f"{indent}for _i in range({count}):")
         for act in seq:
@@ -634,6 +667,8 @@ def render_action(
 
     # Standard action / service call
     svc = action.get("action") or action.get("service")
+    if svc == "automation.trigger":
+        raise ValueError("check target migration and skip_condition")
     target = action.get("target", {}) or {}
     data = action.get("data", {}) or {}
 
@@ -654,6 +689,12 @@ def render_action(
     entity_id = target.get("entity_id") or action.get("entity_id")
     device_id = target.get("device_id") or action.get("device_id")
 
+    if "target" in action and not (entity_id or device_id):
+        raise ValueError("empty or indirect target")
+    if set(target) - {"device_id", "entity_id"} or (
+        target.get("device_id") and entity_id
+    ):
+        raise ValueError("manual target selection")
     extra_args = data_args(data)
 
     # Case 1: entity_id is a single non-UUID known entity → use method syntax
@@ -678,101 +719,23 @@ def render_action(
         lines.append(f"{indent}{svc}({', '.join([eid_arg] + extra_args)})")
         return "\n".join(lines)
 
-    # Case 2: entity_id is a list
-    if entity_id and isinstance(entity_id, list):
-        uuids_in_list = [e for e in entity_id if is_uuid(e)]
-        if not uuids_in_list:
-            eid_str = "[" + ", ".join(f'"{e}"' for e in entity_id) + "]"
-            lines.append(
-                f"{indent}{svc}(entity_id={eid_str}{', ' + ', '.join(extra_args) if extra_args else ''})"
+    if entity_id:
+        targets = []
+        for raw in entity_id if isinstance(entity_id, list) else [entity_id]:
+            eid, candidates = _resolve_entity_id(
+                raw, uuid_lookup, domain=svc_domain, stubs=stubs
             )
-        else:
-            # Try to resolve each UUID in the list
-            resolved_list = []
-            still_unresolved = []
-            for e in entity_id:
-                if is_uuid(e):
-                    r, cands = _resolve_entity_id(
-                        e, uuid_lookup, domain=svc_domain, stubs=stubs
-                    )
-                    if r != e:
-                        resolved_list.append(r)
-                    else:
-                        still_unresolved.append((e, cands))
-                else:
-                    resolved_list.append(e)
-            if still_unresolved:
-                unresolved_hints = "; ".join(
-                    f"{e[:8]}... → try: {', '.join(c[:3])}" if c else f"UUID {e[:8]}..."
-                    for e, c in still_unresolved
-                )
-                hint = f"  # TODO: resolve UUID(s): {unresolved_hints}"
-                eid_str = "[" + ", ".join(f'"{e}"' for e in resolved_list) + ", ...]"
-                args_str = (", " + ", ".join(extra_args)) if extra_args else ""
-                lines.append(f"{indent}{svc}(entity_id={eid_str}{args_str},{hint}")
-                lines[-1] = lines[-1].rstrip(",") + ")"
-            else:
-                eid_str = "[" + ", ".join(f'"{e}"' for e in resolved_list) + "]"
-                lines.append(
-                    f"{indent}{svc}(entity_id={eid_str}{', ' + ', '.join(extra_args) if extra_args else ''})"
-                )
-        return "\n".join(lines)
-
-    # Case 3: entity_id is a UUID string - try to resolve it
-    if entity_id and isinstance(entity_id, str) and is_uuid(entity_id):
-        resolved, candidates = _resolve_entity_id(
-            entity_id, uuid_lookup, domain=svc_domain, stubs=stubs
-        )
-        if resolved != entity_id:
-            # Successfully resolved to a single entity
-            eid_domain2, eid_name2 = (
-                resolved.split(".", 1) if "." in resolved else ("", resolved)
-            )
-            if (
-                eid_domain2 == svc_domain
-                and stubs.get(eid_domain2)
-                and eid_name2 in stubs[eid_domain2]
-            ):
-                call = f"{resolved}.{svc_method}({', '.join(extra_args)})"
-                lines.append(f"{indent}{call}")
-            else:
-                args_str = (", " + ", ".join(extra_args)) if extra_args else ""
-                lines.append(f'{indent}{svc}(entity_id="{resolved}"{args_str})')
-        else:
-            # Could not resolve
-            if candidates:
-                sample = ", ".join(candidates[:5])
-                more = f" (+{len(candidates) - 5} more)" if len(candidates) > 5 else ""
-                hint = f"  # TODO: resolve UUID entity_id={entity_id!r} → try: {sample}{more}"
-            else:
-                hint = f"  # TODO: resolve UUID entity_id={entity_id!r}"
-            lines.append(f"{indent}{svc}(entity_id=???,{hint}")
-            if extra_args:
-                lines.append(f"{indent}    {', '.join(extra_args)})")
-            else:
-                lines[-1] = lines[-1].rstrip(",") + ")"
-        return "\n".join(lines)
-
-    # Case 4: device_id (always a UUID in HA)
-    if device_id:
-        resolved, candidates = _resolve_entity_id(
+            if is_uuid(eid):
+                raise ValueError(f"resolve entity {raw}, candidates {candidates}")
+            targets.append(eid)
+        target_value = targets if isinstance(entity_id, list) else targets[0]
+        extra_args.insert(0, f"entity_id={target_value!r}")
+    elif device_id:
+        _, candidates = _resolve_entity_id(
             device_id, uuid_lookup, domain=svc_domain, stubs=stubs
         )
-        if candidates:
-            sample = ", ".join(candidates[:5])
-            more = f" (+{len(candidates) - 5} more)" if len(candidates) > 5 else ""
-            hint = f"  # TODO: resolve device_id={device_id!r} → try: {sample}{more}"
-        else:
-            hint = f"  # TODO: resolve device_id={device_id!r}"
-        lines.append(
-            f"{indent}{svc}(entity_id=???{', ' + ', '.join(extra_args) if extra_args else ''},{hint}"
-        )
-        lines[-1] = lines[-1].rstrip(",") + ")"
-        return "\n".join(lines)
-
-    # Case 5: no target - just a plain service call with data
-    lines.append(f"{indent}{svc}({', '.join(extra_args)})")
-    return "\n".join(lines)
+        raise ValueError(f"resolve device {device_id}, candidates {candidates}")
+    return f"{indent}{svc}({', '.join(extra_args)})"
 
 
 def render_function(
@@ -800,16 +763,13 @@ def render_function(
     lines.append(f"{extra_indent}# {alias}")
 
     # Filter out disabled triggers
-    active_triggers = [t for t in triggers if t.get("enabled")]
-    disabled_triggers = [t for t in triggers if not t.get("enabled")]
+    active_triggers = [t for t in triggers if t.get("enabled", True)]
+    disabled_triggers = [t for t in triggers if not t.get("enabled", True)]
 
     for trig in active_triggers:
         lines.append(render_trigger(trig, extra_indent, stubs, uuid_lookup))
     for trig in disabled_triggers:
-        lines.append(
-            f"{extra_indent}# DISABLED: "
-            + render_trigger(trig, "", stubs, uuid_lookup).strip()
-        )
+        lines.append(f"{extra_indent}# DISABLED trigger: {trig!r}")
 
     lines.append(f"{extra_indent}def {fn_name}(**kwargs):")
 
@@ -822,10 +782,16 @@ def render_function(
 
     # Conditions → early returns
     for cond in conditions:
-        if cond.get("enabled"):
+        if cond.get("enabled", True):
             lines.append(render_condition(cond, body_indent, stubs, uuid_lookup))
         else:
             lines.append(f"{body_indent}# DISABLED condition: {cond!r}")
+
+    # A failed guard must not cancel an existing restart-mode task.
+    if mode == "restart":
+        lines.append(f"{body_indent}task.unique({fn_name!r})")
+    elif mode not in ("single", "parallel") or "max" in auto:
+        raise ValueError("preserve queue or concurrency limit manually")
 
     # Actions
     if actions:
@@ -846,7 +812,7 @@ def render_group(
     """Render a full pyscript file for a group of automations."""
     stubs = stubs or {}
     uuid_lookup = uuid_lookup or {}
-    stub_note = " (with stubs)" if stubs else " (no stubs; resolve UUIDs manually)"
+    stub_note = " (with stubs)" if stubs else " (service syntax)"
     uuid_note = ", with UUID lookup" if uuid_lookup else ""
     lines = [
         f"# Pyscript conversion: {filename}",
@@ -854,14 +820,43 @@ def render_group(
         "# Generated by analyze_automations.py - review and edit before use",
         "#",
         "# IDE support (ignored at runtime):",
-        "# from stubs.pyscript_builtins import *",
-        "# from stubs.pyscript_generated import *",
+        "# from stubs.pyscript_builtins import state_trigger, task",
+        "# from stubs.pyscript_generated import light",
         "",
     ]
 
+    names = set()
     for auto in group:
-        lines.append(render_function(auto, stubs=stubs, uuid_lookup=uuid_lookup))
-        lines.append("")
+        name = slugify(auto.get("alias", "unnamed"))
+        try:
+            if auto.get("enabled", True) is not True:
+                raise ValueError("automation disabled")
+            if "\n" in auto.get("alias", "") or "\r" in auto.get("alias", ""):
+                raise ValueError("multiline alias")
+            if name in names:
+                raise ValueError("duplicate function name")
+            names.add(name)
+            if any(
+                key in auto
+                for key in (
+                    "use_blueprint",
+                    "variables",
+                    "trigger_variables",
+                    "initial_state",
+                )
+            ):
+                raise ValueError("check blueprint, variables or initial state")
+            if not (auto.get("triggers") or auto.get("trigger")):
+                raise ValueError("missing trigger")
+            draft = render_function(auto, stubs=stubs, uuid_lookup=uuid_lookup)
+            if "{{" in draft or "{%" in draft:
+                raise ValueError("translate template")
+            compile(draft, filename, "exec")
+            if "TODO" in draft:
+                draft = "\n".join("# " + line for line in draft.splitlines())
+        except (ValueError, TypeError, KeyError, AttributeError, SyntaxError) as exc:
+            draft = f"# TODO: {name} — {str(exc)!r}\n# Source: {auto!r}"
+        lines.extend([f"# Source ID: {auto.get('id')!r}", draft, ""])
 
     return "\n".join(lines)
 
@@ -895,9 +890,16 @@ def main():
         sys.exit(1)
 
     with yaml_path.open() as f:
-        automations = yaml.safe_load(f)
+        try:
+            automations = yaml.load(f, Loader=AutomationLoader)
+        except yaml.YAMLError as exc:
+            sys.exit(f"Invalid or unexpanded YAML, check includes and tags: {exc}")
+    if automations is None:
+        automations = []
 
-    if not isinstance(automations, list):
+    if not isinstance(automations, list) or not all(
+        isinstance(item, dict) for item in automations
+    ):
         print("ERROR: Expected a YAML list of automations")
         sys.exit(1)
 
@@ -923,7 +925,7 @@ def main():
         )
     else:
         print(
-            "No stubs found - UUIDs will need manual resolution. "
+            "No stubs found - using service syntax. "
             "Run pyscript.generate_stubs in HA to create modules/stubs/pyscript_generated.py"
         )
 
@@ -934,15 +936,13 @@ def main():
     else:
         candidate = yaml_path.parent
         for _ in range(4):
-            # Check for originals/uuid_lookup.csv from project root
+            # Prefer the CSV beside the supplied source.
+            if (candidate / "uuid_lookup.csv").is_file():
+                uuid_lookup_path = candidate / "uuid_lookup.csv"
+                break
             probe = candidate / "originals" / "uuid_lookup.csv"
             if probe.exists():
                 uuid_lookup_path = probe
-                break
-            # Also check in the same directory as the YAML file
-            probe2 = candidate / "uuid_lookup.csv"
-            if probe2.exists():
-                uuid_lookup_path = probe2
                 break
             candidate = candidate.parent
 
@@ -952,12 +952,12 @@ def main():
         total_mappings = sum(len(v) for v in uuid_lookup.values())
         print(
             f"Loaded UUID lookup from {uuid_lookup_path} "
-            f"({len(uuid_lookup)} device UUIDs, {total_mappings} entity mappings)"
+            f"({len(uuid_lookup)} registry or device IDs, {total_mappings} entity mappings)"
         )
-    else:
+    elif re.search(r"\b[0-9a-fA-F]{32}\b", str(automations)):
         print(
             "No uuid_lookup.csv found - device/entity UUIDs will not be auto-resolved. "
-            "See SKILL.md Step 0 for instructions."
+            "See Inventory and draft in SKILL.md."
         )
 
     print(f"Loaded {len(automations)} automations from {yaml_path.name}")
@@ -987,7 +987,10 @@ def main():
             while out_path.exists():
                 suffix += 1
                 out_path = output_dir / f"{stem}_{suffix}.py"
-            out_path.write_text(render_group(group, out_path.name, stubs, uuid_lookup))
+            draft = render_group(group, out_path.name, stubs, uuid_lookup)
+            if "TODO" in draft:
+                print("  Manual review required (see TODO in draft)")
+            out_path.write_text(draft)
             print(f"  → wrote {out_path}")
             print()
 

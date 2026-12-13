@@ -200,7 +200,7 @@ automations for each level. These can be combined into one function:
 ```python
 @state_trigger("input_number.level")  # any change
 def light_level_changed(**kwargs):
-    task.unique('light_level_changed', kill_me=True)
+    task.unique('light_level_changed')  # latest requested level wins
     level = float(input_number.level)
     if level < 0.1:
         light.turn_off(entity_id=["light.a", "light.b"])

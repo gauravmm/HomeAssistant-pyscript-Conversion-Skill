@@ -1,0 +1,77 @@
+[
+  {
+    "name": "Scheduled activation lasts three hours",
+    "initial": {
+      "light.water_heater": "off",
+      "timer.water_heater": "idle"
+    },
+    "steps": [
+      {
+        "call": "turn_on_water_heater_at_7"
+      },
+      {
+        "event": {
+          "type": "timer.finished",
+          "data": {
+            "entity_id": "timer.unrelated"
+          }
+        }
+      },
+      {
+        "advance": 10799
+      },
+      {
+        "expect": {
+          "light.water_heater": "on"
+        }
+      },
+      {
+        "advance": 1
+      },
+      {
+        "expect": {
+          "light.water_heater": "off",
+          "timer.water_heater": "idle"
+        }
+      }
+    ],
+    "off_within": {
+      "light.water_heater": 10800
+    }
+  },
+  {
+    "name": "Manual off cancels the countdown and prevents a stale shutdown",
+    "initial": {
+      "light.water_heater": "off",
+      "timer.water_heater": "idle"
+    },
+    "steps": [
+      {
+        "call": "turn_on_water_heater_at_7"
+      },
+      {
+        "advance": 30
+      },
+      {
+        "set": {
+          "light.water_heater": "off"
+        }
+      },
+      {
+        "expect": {
+          "timer.water_heater": "idle"
+        }
+      },
+      {
+        "advance": 10800
+      },
+      {
+        "calls": [
+          "light.water_heater.turn_on",
+          "timer.water_heater.start",
+          "timer.water_heater.cancel"
+        ]
+      }
+    ]
+  }
+]

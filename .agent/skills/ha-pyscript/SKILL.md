@@ -1,159 +1,29 @@
 ---
 name: ha-pyscript
-description: Work with HomeAssistant pyscript automation files. Use when asked to add, modify, debug, or refactor automations in the pyscript/ directory. Also use when asked to sync or patch stubs from HA.
+description: Write, debug and test Home Assistant PyScript automations, inspect live HA entities, history and services, lint generated PyScript, test timed behavior, or sync scripts and stubs. For YAML migration use ha-pyscript-converter.
 ---
 
-# HA Pyscript
+# Home Assistant PyScript
 
-Work with pyscript automation files in `pyscript/`. Each file controls one physical/logical
-system and is deployed to HA.
+Work in the target automation project. Resolve scripts and references relative to this skill's directory, even when it lives in another checkout.
 
-## File Organization
+## Identify the signal
 
-| File | System |
-|------|--------|
-| `kitchen.py` | Kitchen lights: level dispatch, ZHA buttons, motion |
-| `dining.py` | Dining area lights |
-| `loft.py` | Loft/upstairs lights |
-| `mb_bathroom.py` | Master bathroom |
-| `mb_bedroom.py` | Master bedroom lights + nightlight |
-| `gaurav.py`, `gautam.py` | Person-specific rooms |
-| `storeroom.py` | Storeroom lights |
-| `kitchen_bathroom.py` | Kitchen bathroom |
-| `water_heater.py` | Water heater |
-| `lighting_mode.py` | Global lighting mode (daytime/evening/night) |
-| `monitoring.py` | Synology backup and error alerts |
+1. Look for an existing owner in `pyscript/`, including helper entities, timers and competing writers. Group by room or system. Read nearby scripts before adding a file.
+2. Use [live inspection and controls](references/live.md) to find candidates, compare actual states and attributes across transitions, check service fields and preview a change. With no HA connection use supplied traces and stubs, and identify what still needs live verification.
+3. Write down the activating transition, disqualifying states, timing, restart behavior and action target. Distinguish an entity's state from a changing attribute. Android TV can report power on while the foreground app changes. A cast player can be off at the same time.
 
-## Stubs
+## Choose the behavior
 
-Stubs in `modules/stubs/` provide IDE autocomplete and enable method syntax. Each pyscript
-file imports from them at the top:
+- For continuous truth use `state_hold` in seconds. Put every cancellation condition in the expression. Add `state_check_now=True` only when an already true expression should start counting at load. A reload starts a fresh interval. Use `state_hold_false=0` for entry into a range.
+- For a delayed sequence use `task.sleep`. To cancel a pending shutoff from another handler in the same file, share a unique task name. For an externally visible or adjustable countdown keep the HA timer and filter its finish event.
+- For overlapping triggers, `task.unique("name", kill_me=True)` drops the newcomer. Without kill_me the newcomer cancels the previous task. Check qualifying conditions before canceling a valid run. Unrestricted calls overlap. FIFO order requires explicit serialization.
+- See [worked examples](references/decisions.md) for TV, vacancy, door and manual overrides, [patterns](references/patterns.md) for buttons and level dispatch and [syntax](references/trigger-mapping.md) for decorator and service forms.
 
-```python
-from stubs.pyscript_builtins import event_trigger, state_trigger, task, time_trigger
-from stubs.pyscript_generated import light, timer, input_number, input_select
-```
+## Implement and verify
 
-These imports are ignored at runtime by pyscript. Check `modules/stubs/pyscript_generated.py`
-for exact entity names before writing service calls.
+Use explicit imports from `stubs.pyscript_builtins` and `stubs.pyscript_generated` where the project supports them. Check method names against `modules/stubs/pyscript_generated.py`. Use domain service calls for multiple targets. Stubs describe names and signatures, not live values. Treat state strings like `unknown` and `unavailable` separately from off or zero. Guard numeric conversions. Pass `**kwargs` to handlers for trigger metadata.
 
-**Method syntax** (preferred for single known entities):
-```python
-light.kitchen_front.turn_on(brightness_pct=100)      # method — single entity only
-light.turn_on(entity_id="light.kitchen_front", ...)  # service — always valid
-light.turn_on(entity_id=["light.a", "light.b"], ...) # lists always use service form
-```
+Use [cached lint and scenario tests](references/testing.md) before deployment. Run `python3 "$P/scripts/ha.py" cache` once from the automation project with P set to this skill’s absolute directory. Run `python3 "$P/scripts/lint_pyscript.py" pyscript/` offline and check dynamic IDs manually. For each on path specify its off, handoff or restoration rule. Test every timed activation against its deadline using the scenario runner on reviewed code only.
 
-### Syncing Stubs from HA
-
-When stubs are stale or missing:
-
-1. In HA: [Developer Tools → Actions](http://homeassistant.local:8123/config/developer-tools/action)
-   → run `pyscript.generate_stubs`
-2. Sync to this machine:
-   ```sh
-   rsync -rv ha:config/pyscript/modules/stubs/ modules/stubs
-   ```
-3. Patch known defects in the generated stubs:
-   ```sh
-   uv run python .claude/skills/ha-pyscript/scripts/patch_stubs.py modules/stubs/pyscript_generated.py
-   ```
-
-## Deploying to HA
-
-```sh
-rsync -rv ./pyscript/ "ha:/root/config/pyscript"
-```
-
-Reload after adding a new file: [Developer Tools → Actions](http://homeassistant.local:8123/config/developer-tools/action)
-→ `pyscript.reload`
-
-## Pyscript Syntax
-
-See `sources/pyscript_tutorial.md` for the full language reference.
-
-### Triggers
-
-```python
-@state_trigger("entity == 'on'")
-@state_trigger("float(input_number.x) > 2.9 and float(input_number.x) < 3.1")
-@state_trigger("binary_sensor.door")                  # any state change
-@state_trigger("entity.old == 'off' and entity == 'on'")  # from/to
-@time_trigger("once(7:00:00)")
-@time_trigger("cron(30 22 * * *)")                    # 22:30 daily
-@time_trigger("once(sunset - 30 min)")
-@event_trigger("timer.finished", "entity_id == 'timer.my_timer'")
-@event_trigger("zha_event", "device_id == '...' and command == 'toggle'")
-```
-
-Multiple triggers on one function — any one fires it:
-```python
-@event_trigger("zha_event", "device_id == 'device_a' and command == 'toggle'")
-@event_trigger("zha_event", "device_id == 'device_b' and command == 'toggle'")
-def handle_button(**kwargs):
-    ...
-```
-
-### Conditions → early returns
-
-```python
-def my_func(**kwargs):
-    if input_select.lighting_mode not in ['evening', 'night']: return
-    if not (float(sensor.luminance) < 15): return
-    if light.kitchen_front != 'on': return
-```
-
-### Actions
-
-```python
-# Service calls
-light.turn_on(entity_id="light.kitchen_front", brightness_pct=100, color_temp_kelvin=5400)
-light.turn_on(entity_id=["light.a", "light.b"], brightness_pct=50)
-light.turn_off(entity_id="light.kitchen_front")
-input_number.kitchen_light_level.set_value(value=2)
-
-# Delays
-task.sleep(30)                               # sleep N seconds
-
-# HA timers
-timer.my_timer.start(duration="900")         # start (seconds as string)
-timer.my_timer.start(duration="0:15:0")      # start (H:M:S)
-timer.my_timer.cancel()
-```
-
-### Mode → task.unique
-
-```python
-def my_func(**kwargs):
-    task.unique('my_func', kill_me=True)  # mode: single — new call kills old
-    task.unique('my_func')                # mode: restart — old kills new
-    # omit task.unique for mode: parallel or queued
-```
-
-### State access
-
-All HA state values are strings; cast explicitly for comparisons:
-```python
-float(input_number.kitchen_light_level)   # numeric state
-int(sensor.some_count)
-state.get("timer.water_heater")           # dynamic entity name
-state.names("input_text")                 # list all entities in a domain
-```
-
-## Debugging
-
-Trigger not firing? Check HA logs for:
-```
-trigger file.module.func got event trigger, but not active
-```
-This means the event filter expression has a syntax error or mismatched event type.
-
-To find ZHA event `command` strings: [Developer Tools → Events](http://homeassistant.local:8123/config/developer-tools/event)
-→ listen to `zha_event` → press the button.
-
-## Reference Files
-
-- **[trigger-mapping.md](references/trigger-mapping.md)** — complete syntax reference for
-  all trigger, condition, and action types
-- **[patterns.md](references/patterns.md)** — common patterns: level dispatch, motion
-  lighting, ZHA buttons, timers, inter-function calls
+Test positive, negative, unavailable and interrupted cases. Simulate rapid retriggers and reload during a hold. Check the actual decorator arguments and service target with mocks. Python compilation alone cannot check trigger strings or scheduling. Follow [deployment and rollback](references/live.md#deployment) only when requested. Report what was observed separately from what was simulated.

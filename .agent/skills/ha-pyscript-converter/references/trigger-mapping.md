@@ -19,8 +19,8 @@ light.turn_on(entity_id=["light.kitchen_front", "light.kitchen_rear"], brightnes
 
 Add to the top of each pyscript file to enable IDE support:
 ```python
-from stubs.pyscript_builtins import *   # decorators, task, log, state, event
-from stubs.pyscript_generated import *  # entity registry, service signatures
+from stubs.pyscript_builtins import state_trigger, task
+from stubs.pyscript_generated import light
 ```
 (These imports are ignored at runtime by pyscript.)
 
@@ -52,7 +52,7 @@ to: 'on'
 # or equivalently two separate decorators
 ```
 
-Any change (no `to`/`from`):
+State value change only. For YAML with no filters, also consider attribute changes using `domain.entity.*`.
 ```python
 @state_trigger("binary_sensor.motion")  # any state change
 ```
@@ -70,7 +70,7 @@ above: 0.9
 below: 1.1
 ```
 ```python
-@state_trigger("float(input_number.light_level) > 0.9 and float(input_number.light_level) < 1.1")
+@state_trigger("float(input_number.light_level) > 0.9 and float(input_number.light_level) < 1.1", state_hold_false=0)
 ```
 
 ### `trigger: time`
@@ -413,17 +413,13 @@ resolve it to the actual entity_id (e.g., `light.kitchen_front`).
 
 ---
 
-## Mode → task.unique
+## Overlapping runs
 
-```yaml
-mode: single
-```
-```python
-def my_function(**kwargs):
-    task.unique('my_function', kill_me=True)  # new call kills old running instance
-    ...
-```
+| YAML mode | PyScript behavior |
+|---|---|
+| single (default) | `task.unique("handler", kill_me=True)` drops a new run while the first is active |
+| restart | Check guards then use `task.unique("handler")` to cancel the earlier run |
+| parallel | Separate tasks can overlap. Enforce any concurrency limit explicitly. |
+| queued | Implement FIFO processing and bounds or retain the original YAML. |
 
-`mode: queued` → omit `task.unique` (let calls queue naturally).
-`mode: restart` → `task.unique('my_function')` without `kill_me=True` (old kills new).
-`mode: parallel` → omit `task.unique` entirely.
+Use distinct names for independent work and share a name only for intentional cancellation within a module.

@@ -2,19 +2,19 @@ repos:
   - repo: local
     hooks:
       - id: validate-ha-pyscript-skill
-        name: Validate ha-pyscript-converter skill
+        name: Test both HA skills
         language: system
-        entry: uv run python .claude/skills/skill-creator/scripts/quick_validate.py .claude/skills/ha-pyscript-converter
+        entry: uv run python -m unittest discover -s tests
         pass_filenames: false
 
       - id: validate-ha-pyscript
         name: Validate
         language: system
-        entry: uv run ruff check
+        entry: uv run ruff check .agent/skills tests
         pass_filenames: false
 
       - id: format-ha-pyscript
         name: Format
         language: system
-        entry: uv run ruff format
+        entry: uv run ruff format --check .agent/skills tests
         pass_filenames: false

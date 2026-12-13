@@ -1,0 +1,46 @@
+[
+  {
+    "name": "Re-entry before deadline",
+    "initial": {
+      "light.mb_bathroom_lamp": "off",
+      "input_boolean.motion_activated_mb_bathroom_light": "off",
+      "sensor.luminance_kitchen": "1",
+      "input_number.dim_light_threshold": "5",
+      "input_select.lighting_mode": "night",
+      "binary_sensor.presence_mb_bathroom_motion": "off"
+    },
+    "steps": [
+      {
+        "set": {
+          "binary_sensor.presence_mb_bathroom_motion": "on"
+        }
+      },
+      {
+        "expect": {
+          "light.mb_bathroom_lamp": "on"
+        }
+      },
+      {
+        "set": {
+          "binary_sensor.presence_mb_bathroom_motion": "off"
+        }
+      },
+      {
+        "advance": 10
+      },
+      {
+        "set": {
+          "binary_sensor.presence_mb_bathroom_motion": "on"
+        }
+      },
+      {
+        "advance": 21
+      },
+      {
+        "expect": {
+          "light.mb_bathroom_lamp": "on"
+        }
+      }
+    ]
+  }
+]
