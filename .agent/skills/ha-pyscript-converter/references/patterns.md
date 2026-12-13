@@ -77,7 +77,7 @@ per room/system, not one file per automation.
 ```python
 @event_trigger("zha_event", "device_id == 'abc123' and command == 'toggle'")
 def light_button(**kwargs):
-    task.unique('light_button', kill_me=True)
+    task.unique("light_button", kill_me=True)
     task.sleep(0.1)
     if float(input_number.light_level) < 0.1:
         input_number.light_level.set_value(1)
@@ -102,8 +102,8 @@ def light_button(**kwargs):
 ```python
 @state_trigger("binary_sensor.door")  # any state change
 def storeroom_light(**kwargs):
-    task.unique('storeroom_light', kill_me=True)
-    if binary_sensor.door == 'on':
+    task.unique("storeroom_light", kill_me=True)
+    if binary_sensor.door == "on":
         light.turn_on(entity_id="light.storeroom")
     else:
         light.turn_off(entity_id="light.storeroom")
@@ -130,8 +130,7 @@ triggers:
 ```python
 @event_trigger("zha_event", "device_id == 'device_a' and command == 'toggle'")
 @event_trigger("zha_event", "device_id == 'device_b' and command == 'toggle'")
-def handle_buttons(**kwargs):
-    ...
+def handle_buttons(**kwargs): ...
 ```
 
 ---
@@ -145,8 +144,9 @@ When the YAML uses `timer.start` / `timer.cancel` with HA timer entities, keep t
 def on_timer_done(**kwargs):
     light.turn_off(entity_id="light.kitchen")
 
+
 # Elsewhere, start the timer:
-timer.start(entity_id="timer.my_timer", duration='900')
+timer.start(entity_id="timer.my_timer", duration="900")
 ```
 
 ### Inline task.sleep approach (simpler, no timer entity needed)
@@ -154,10 +154,10 @@ For simple "turn off after N seconds" patterns, use `task.sleep` directly:
 ```python
 @state_trigger("binary_sensor.motion == 'on'")
 def motion_light(**kwargs):
-    task.unique('motion_light', kill_me=True)
+    task.unique("motion_light", kill_me=True)
     light.turn_on(entity_id="light.hall")
     task.sleep(30)
-    if binary_sensor.motion == 'off':  # check still clear
+    if binary_sensor.motion == "off":  # check still clear
         light.turn_off(entity_id="light.hall")
 ```
 
@@ -166,15 +166,12 @@ For motion-activated lights that should cancel when motion clears:
 ```python
 @state_trigger("binary_sensor.motion == 'on'")
 def motion_light(**kwargs):
-    task.unique('motion_light', kill_me=True)
+    task.unique("motion_light", kill_me=True)
     light.turn_on(entity_id="light.hall")
     # Wait for motion to clear or timeout
-    result = task.wait_until(
-        state_trigger="binary_sensor.motion == 'off'",
-        timeout=900
-    )
+    result = task.wait_until(state_trigger="binary_sensor.motion == 'off'", timeout=900)
     task.sleep(15)  # grace period
-    if binary_sensor.motion == 'off':
+    if binary_sensor.motion == "off":
         light.turn_off(entity_id="light.hall")
 ```
 
@@ -200,7 +197,7 @@ automations for each level. These can be combined into one function:
 ```python
 @state_trigger("input_number.level")  # any change
 def light_level_changed(**kwargs):
-    task.unique('light_level_changed')  # latest requested level wins
+    task.unique("light_level_changed")  # latest requested level wins
     level = float(input_number.level)
     if level < 0.1:
         light.turn_off(entity_id=["light.a", "light.b"])
@@ -260,38 +257,9 @@ def knob_rotate(**kwargs):
 
 ## Motion-Activated Lighting
 
-This is a common pattern with multiple related automations. Convert to a single
-coordinated function:
+Preserve all four paths during conversion. Motion claims an eligible light and starts a countdown. Vacancy shortens it. Manual input releases ownership and cancels pending work. Expiry checks the current owner and deadline before requesting off. If motion returns, cancel or renew the old timer according to the original policy.
 
-**YAML pattern (4 automations):**
-1. Motion on → turn on light, start timer, set flag
-2. Motion off → restart timer with shorter duration
-3. Timer finished → if flag set, turn off light
-4. Button press → toggle light, clear flag
-
-**Pyscript pattern (2 functions):**
-```python
-motion_flag = False  # module-level variable replaces input_boolean
-
-@state_trigger("binary_sensor.kitchen_presence == 'on'")
-def kitchen_motion_on(**kwargs):
-    global motion_flag
-    task.unique('kitchen_motion', kill_me=True)
-    if not (input_select.lighting_mode in ['evening', 'night']): return
-    input_number.kitchen_light_level.set_value(1)
-    motion_flag = True
-    timer.start(entity_id="timer.kitchen_motion_off", duration='900')
-
-@event_trigger("timer.finished", "entity_id == 'timer.kitchen_motion_off'")
-def kitchen_motion_timer(**kwargs):
-    global motion_flag
-    if not motion_flag: return
-    input_number.kitchen_light_level.set_value(0)
-    motion_flag = False
-```
-
-Note: Using `input_boolean` HA entities still works if other automations read them.
-Use module-level Python variables only when the flag is purely internal to pyscript.
+Keep an existing HA ownership helper when it must survive script reloads or other automations read it. Verify that physical level dispatch never clears the flag on its own. See the [worked example](../../ha-pyscript/references/decisions.md#one-owner-per-state).
 
 ---
 
@@ -330,9 +298,11 @@ def mb_bathroom_light_dim():
 
 @state_trigger("binary_sensor.presence_mb_bathroom == 'on'")
 def mb_bathroom_entered(**kwargs):
-    task.unique('mb_bathroom_entered', kill_me=True)
-    if not (float(sensor.luminance) < float(input_number.dim_light_threshold)): return
-    if not (input_select.lighting_mode in ['night', 'evening']): return
+    task.unique("mb_bathroom_entered", kill_me=True)
+    if not (float(sensor.luminance) < float(input_number.dim_light_threshold)):
+        return
+    if not (input_select.lighting_mode in ["night", "evening"]):
+        return
     mb_bathroom_light_dim()  # direct call replaces automation.trigger
     task.sleep(0.2)
     input_boolean.motion_activated_mb_bathroom_light.turn_on()
@@ -361,8 +331,7 @@ triggers:
 ```python
 # @state_trigger("binary_sensor.old_sensor == 'on'")  # disabled in original
 @state_trigger("binary_sensor.new_sensor == 'on'")
-def my_function(**kwargs):
-    ...
+def my_function(**kwargs): ...
 ```
 
 ---

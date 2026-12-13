@@ -2,11 +2,11 @@
 
 import argparse
 import ast
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import re
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 
 from inventory import DEFAULT_CACHE
 

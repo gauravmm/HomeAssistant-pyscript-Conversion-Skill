@@ -5,12 +5,26 @@ import ast
 import heapq
 import itertools
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 EID = re.compile(r"\b([a-z][a-z0-9_]*)\.([a-z0-9_]+)")
-DOMAINS = "light switch remote media_player binary_sensor sensor input_boolean input_number input_text input_select timer fan automation".split()
+DOMAINS = [
+    "light",
+    "switch",
+    "remote",
+    "media_player",
+    "binary_sensor",
+    "sensor",
+    "input_boolean",
+    "input_number",
+    "input_text",
+    "input_select",
+    "timer",
+    "fan",
+    "automation",
+]
 
 
 def seconds(value):
@@ -114,13 +128,15 @@ class World:
         # Reload drops sleeping tasks and holds. HA timers are external.
         self.queue = [item for item in self.queue if item[2] == "timer"]
         heapq.heapify(self.queue)
-        self.env = dict(
-            state_trigger=self.state_trigger,
-            event_trigger=self.event_trigger,
-            time_trigger=lambda *a, **kw: lambda fn: fn,
-            task=SimpleNamespace(unique=self.unique),
-            state=SimpleNamespace(get=self.states.get, exist=self.states.__contains__),
-        )
+        self.env = {
+            "state_trigger": self.state_trigger,
+            "event_trigger": self.event_trigger,
+            "time_trigger": lambda *a, **kw: lambda fn: fn,
+            "task": SimpleNamespace(unique=self.unique),
+            "state": SimpleNamespace(
+                get=self.states.get, exist=self.states.__contains__
+            ),
+        }
         for name in DOMAINS:
             domain = Domain(self, name)
             for method in (
@@ -149,7 +165,7 @@ class World:
         ]
         names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
         tree = Rewrite(names).visit(tree)
-        exec(
+        exec(  # noqa: S102 - explicitly supplied, trusted local scripts only
             compile(ast.fix_missing_locations(tree), str(self.source), "exec"), self.env
         )
         self.handlers = {n: self.env[n] for n in names}
@@ -410,7 +426,7 @@ def main():
             label = f"{case['name']} ({order})"
             try:
                 play(a.source, case, order)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - report each independent case
                 print(f"FAIL {label}: {exc}")
                 failed = True
             else:

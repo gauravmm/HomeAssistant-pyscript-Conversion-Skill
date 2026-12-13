@@ -14,7 +14,9 @@ light.turn_on(entity_id="light.kitchen_front", brightness_pct=100)
 light.kitchen_front.turn_on(brightness_pct=100)
 
 # Lists always use service syntax
-light.turn_on(entity_id=["light.kitchen_front", "light.kitchen_rear"], brightness_pct=100)
+light.turn_on(
+    entity_id=["light.kitchen_front", "light.kitchen_rear"], brightness_pct=100
+)
 ```
 
 Add to the top of each pyscript file to enable IDE support:
@@ -174,8 +176,7 @@ Multiple ZHA devices with same action → multiple `@event_trigger` decorators o
 ```python
 @event_trigger("zha_event", "device_id == 'device_a' and command == 'toggle'")
 @event_trigger("zha_event", "device_id == 'device_b' and command == 'toggle'")
-def handle_button_press(**kwargs):
-    ...
+def handle_button_press(**kwargs): ...
 ```
 
 ### `trigger: device` (binary_sensor no_motion / turned_on / turned_off)
@@ -222,7 +223,8 @@ state:
   - night
 ```
 ```python
-if input_select.lighting_mode not in ['evening', 'night']: return
+if input_select.lighting_mode not in ["evening", "night"]:
+    return
 ```
 
 ### `condition: numeric_state`
@@ -232,7 +234,8 @@ entity_id: sensor.luminance
 below: 15
 ```
 ```python
-if not (float(sensor.luminance) < 15): return
+if not (float(sensor.luminance) < 15):
+    return
 ```
 
 With `above` and entity threshold (referenced entity):
@@ -240,7 +243,8 @@ With `above` and entity threshold (referenced entity):
 below: input_number.dim_light_threshold
 ```
 ```python
-if not (float(sensor.luminance) < float(input_number.dim_light_threshold)): return
+if not (float(sensor.luminance) < float(input_number.dim_light_threshold)):
+    return
 ```
 
 ### `condition: device` (is_on / is_off)
@@ -254,7 +258,8 @@ entity_id: c56635843d480e0eb5a17293151588da  # UUID - resolve to entity name
 domain: light
 ```
 ```python
-if light.mb_bathroom_lamp != 'on': return  # after resolving UUID
+if light.mb_bathroom_lamp != "on":
+    return  # after resolving UUID
 ```
 
 ### `condition: or` / `condition: and` / `condition: not`
@@ -269,7 +274,8 @@ conditions:
     below: 15
 ```
 ```python
-if not (input_boolean.motion_flag == 'on' or float(sensor.luminance) < 15): return
+if not (input_boolean.motion_flag == "on" or float(sensor.luminance) < 15):
+    return
 ```
 
 ### `condition: template`
@@ -282,8 +288,11 @@ value_template: >
 ```
 ```python
 # Use state.names() and a list comprehension:
-error_states = [state.get(e) for e in state.names("input_text") if e.startswith("input_text.error_")]
-if not any(s != '' for s in error_states): return
+error_states = [
+    state.get(e) for e in state.names("input_text") if e.startswith("input_text.error_")
+]
+if not any(s != "" for s in error_states):
+    return
 ```
 
 ---
@@ -300,12 +309,16 @@ data:
   kelvin: 5400
 ```
 ```python
-light.turn_on(entity_id="light.kitchen_front", brightness_pct=100, color_temp_kelvin=5400)
+light.turn_on(
+    entity_id="light.kitchen_front", brightness_pct=100, color_temp_kelvin=5400
+)
 ```
 
 Multiple entities:
 ```python
-light.turn_on(entity_id=["light.kitchen_front", "light.kitchen_rear"], brightness_pct=100)
+light.turn_on(
+    entity_id=["light.kitchen_front", "light.kitchen_rear"], brightness_pct=100
+)
 ```
 
 ### Shorthand `type:` form
@@ -366,7 +379,7 @@ choose:
         value: 3
 ```
 ```python
-if input_select.lighting_mode == 'night':
+if input_select.lighting_mode == "night":
     input_number.x.set_value(1)
 else:
     input_number.x.set_value(3)

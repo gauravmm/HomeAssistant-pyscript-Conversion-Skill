@@ -66,14 +66,14 @@ def collect(host, api, ssh):
     }
     if not fields:
         raise ValueError("No services found")
-    return dict(
-        version=2,
-        host=host,
-        captured=datetime.now(timezone.utc).isoformat(),
-        entities=entities,
-        devices=dict(devices),
-        services=fields,
-    )
+    return {
+        "version": 2,
+        "host": host,
+        "captured": datetime.now(timezone.utc).isoformat(),
+        "entities": entities,
+        "devices": dict(devices),
+        "services": fields,
+    }
 
 
 def save(path, data):

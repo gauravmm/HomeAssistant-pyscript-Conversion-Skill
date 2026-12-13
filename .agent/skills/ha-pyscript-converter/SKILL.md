@@ -34,6 +34,12 @@ An empty include can coexist with restored unavailable entities or automations i
 2. Review the YAML beside the draft. Resolve every TODO, disabled block, template, blueprint, device trigger and indirect target. Check nested choose order and default, conditions inside sequences, action errors and waits. A draft that compiles can still miss semantics. Preserve unsupported behavior in the original until resolved.
 3. Use [mapping examples](references/trigger-mapping.md) and [room patterns](references/patterns.md). Use the companion [worked decisions](../ha-pyscript/references/decisions.md) for cancellation, timers and ownership. Import only needed stubs. Put reviewed code in the target project's pyscript/ folder.
 
+## Give each state one owner
+
+Before merging handlers, list every writer to a shared helper, timer or actuator, including surviving YAML, dashboards, scenes and delayed actions. Record who decides the value, when control transfers and which pending work the transfer invalidates. Preserve the source priority rules. If they conflict or depend on timing, flag the ambiguity and test both orders before changing behavior. Keep the old and new controllers from running concurrently during cutover.
+
+See [the ownership example](../ha-pyscript/references/decisions.md#one-owner-per-state). Include a same-value manual request and a late timeout in the parity tests.
+
 ## Parity checks
 
 - Preserve both from and to, attribute changes, unavailable transitions and duration. YAML without from/to can include attribute-only changes. For numeric crossings use independent triggers with `state_hold_false=0` per entity. Test below → inside → still inside → outside → inside. Keep strict bounds.

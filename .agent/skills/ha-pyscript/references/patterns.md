@@ -43,7 +43,7 @@ For a button that should toggle a level between 0 and non-zero, use a single fun
 ```python
 @event_trigger("zha_event", "device_id == 'abc123' and command == 'toggle'")
 def light_button(**kwargs):
-    task.unique('light_button', kill_me=True)
+    task.unique("light_button", kill_me=True)
     task.sleep(0.1)
     if float(input_number.light_level) < 0.1:
         input_number.light_level.set_value(1)
@@ -62,8 +62,8 @@ Trigger on any state change and branch on the new value:
 ```python
 @state_trigger("binary_sensor.door")  # any state change
 def storeroom_light(**kwargs):
-    task.unique('storeroom_light', kill_me=True)
-    if binary_sensor.door == 'on':
+    task.unique("storeroom_light", kill_me=True)
+    if binary_sensor.door == "on":
         light.turn_on(entity_id="light.storeroom")
     else:
         light.turn_off(entity_id="light.storeroom")
@@ -78,8 +78,7 @@ Use multiple `@event_trigger` decorators on the same function:
 ```python
 @event_trigger("zha_event", "device_id == 'device_a' and command == 'toggle'")
 @event_trigger("zha_event", "device_id == 'device_b' and command == 'toggle'")
-def handle_buttons(**kwargs):
-    ...
+def handle_buttons(**kwargs): ...
 ```
 
 ---
@@ -95,8 +94,9 @@ Keep when the timer is shared across functions or visible in the HA UI:
 def on_timer_done(**kwargs):
     light.turn_off(entity_id="light.kitchen")
 
+
 # Elsewhere, start the timer:
-timer.my_timer.start(duration="900")     # seconds as string
+timer.my_timer.start(duration="900")  # seconds as string
 timer.my_timer.start(duration="0:15:0")  # H:M:S
 timer.my_timer.cancel()
 ```
@@ -108,10 +108,10 @@ For simple "turn off after N seconds" patterns with no shared timer entity:
 ```python
 @state_trigger("binary_sensor.motion == 'on'")
 def motion_light(**kwargs):
-    task.unique('motion_light', kill_me=True)
+    task.unique("motion_light", kill_me=True)
     light.turn_on(entity_id="light.hall")
     task.sleep(30)
-    if binary_sensor.motion == 'off':  # check still clear
+    if binary_sensor.motion == "off":  # check still clear
         light.turn_off(entity_id="light.hall")
 ```
 
@@ -122,14 +122,11 @@ For motion-activated lights that should cancel when motion clears:
 ```python
 @state_trigger("binary_sensor.motion == 'on'")
 def motion_light(**kwargs):
-    task.unique('motion_light', kill_me=True)
+    task.unique("motion_light", kill_me=True)
     light.turn_on(entity_id="light.hall")
-    task.wait_until(
-        state_trigger="binary_sensor.motion == 'off'",
-        timeout=900
-    )
+    task.wait_until(state_trigger="binary_sensor.motion == 'off'", timeout=900)
     task.sleep(15)  # grace period
-    if binary_sensor.motion == 'off':
+    if binary_sensor.motion == "off":
         light.turn_off(entity_id="light.hall")
 ```
 
@@ -142,7 +139,7 @@ Use a numeric `input_number` as a scene selector. One function handles all level
 ```python
 @state_trigger("input_number.level")  # any change
 def light_level_changed(**kwargs):
-    task.unique('light_level_changed')  # latest requested level wins
+    task.unique("light_level_changed")  # latest requested level wins
     level = float(input_number.level)
     if level < 0.1:
         light.turn_off(entity_id=["light.a", "light.b"])
@@ -185,6 +182,7 @@ Some devices also use `endpoint_id` to distinguish buttons on the same physical 
 ```python
 DEV_kitchen_button = "c78a05169458313c93f330fe16f1f943"
 
+
 @event_trigger(
     "zha_event",
     f"device_id == '{DEV_kitchen_button}' and endpoint_id == 1 and command == 'remote_button_short_press'",
@@ -203,7 +201,7 @@ def knob_rotate(**kwargs):
     direction = kwargs.get("args", {}).get("move_mode", 0)
     if direction == 0:  # rotate right / up
         input_number.light_level.increment()
-    else:               # rotate left / down
+    else:  # rotate left / down
         input_number.light_level.decrement()
 ```
 
@@ -211,47 +209,36 @@ def knob_rotate(**kwargs):
 
 ## Motion-Activated Lighting
 
-Three coordinated functions: motion on, motion cleared, timer finished.
+In the [kitchen example](decisions.md#one-owner-per-state), all manual button paths call the same release helper before setting a level. This works even if the night light is already on at level 1.
 
 ```python
-@state_trigger("binary_sensor.kitchen_presence_occupancy == 'on'")
-def kitchen_light_motion_activated(**kwargs):
-    task.unique("kitchen_light_motion_activated")
-    if not (
-        (input_boolean.motion_activated_kitchen_light == "on")
-        or (
-            (float(sensor.luminance_kitchen) < 15)
-            and (float(input_number.kitchen_light_level) < 0.1)
-        )
-    ):
-        return
-    if input_select.lighting_mode not in ["evening", "night"]:
-        return
-    input_number.kitchen_light_level.set_value(value=1)
-    timer.motion_activated_kitchen_light_off.start(duration="900")
-    input_boolean.motion_activated_kitchen_light.turn_on()
+def kitchen_release_motion():
+    if input_boolean.motion_activated_kitchen_light == "on":
+        input_boolean.motion_activated_kitchen_light.turn_off(blocking=True)
+        timer.motion_activated_kitchen_light_off.cancel()
 
 
-@state_trigger("binary_sensor.kitchen_presence_occupancy == 'off'")
-def kitchen_light_motion_cleared(**kwargs):
-    task.unique("kitchen_light_motion_cleared")
-    if not (input_boolean.motion_activated_kitchen_light == "on"):
-        return
-    timer.motion_activated_kitchen_light_off.start(duration="15")
+def kitchen_manual_level(level):
+    task.unique("kitchen_light")
+    kitchen_release_motion()
+    input_number.kitchen_light_level.set_value(value=level)
 
 
 @event_trigger(
     "timer.finished", "entity_id == 'timer.motion_activated_kitchen_light_off'"
 )
 def kitchen_light_motion_off(**kwargs):
-    task.unique("kitchen_light_motion_off")
-    if not (input_boolean.motion_activated_kitchen_light == "on"):
-        return
-    input_number.kitchen_light_level.set_value(value=0)
+    if (
+        input_boolean.motion_activated_kitchen_light == "on"
+        and timer.motion_activated_kitchen_light_off == "idle"
+        and input_number.kitchen_light_level not in (None, "unknown", "unavailable")
+        and float(input_number.kitchen_light_level) == 1
+    ):
+        input_boolean.motion_activated_kitchen_light.turn_off()
+        input_number.kitchen_light_level.set_value(value=0)
 ```
 
-Use `input_boolean` HA entities (not Python module-level variables) when the flag needs
-to survive a pyscript reload or be read by other systems.
+Keep a persistent ownership helper when other systems read it or it must survive reload. Reconcile it with the timer and actual light on startup when recovery matters.
 
 ---
 
@@ -268,9 +255,11 @@ def set_bathroom_dim():
 
 @state_trigger("binary_sensor.presence_mb_bathroom == 'on'")
 def mb_bathroom_entered(**kwargs):
-    task.unique('mb_bathroom_entered', kill_me=True)
-    if not (float(sensor.luminance) < float(input_number.dim_light_threshold)): return
-    if not (input_select.lighting_mode in ['night', 'evening']): return
+    task.unique("mb_bathroom_entered", kill_me=True)
+    if not (float(sensor.luminance) < float(input_number.dim_light_threshold)):
+        return
+    if not (input_select.lighting_mode in ["night", "evening"]):
+        return
     set_bathroom_dim()
     task.sleep(0.2)
     input_boolean.motion_activated_mb_bathroom_light.turn_on()
@@ -285,8 +274,7 @@ Comment out triggers that should be temporarily inactive:
 ```python
 # @state_trigger("binary_sensor.old_sensor == 'on'")  # disabled
 @state_trigger("binary_sensor.new_sensor == 'on'")
-def my_function(**kwargs):
-    ...
+def my_function(**kwargs): ...
 ```
 
 ---
@@ -306,11 +294,12 @@ All HA state values are strings. Cast explicitly for numeric comparisons:
 
 ```python
 # Access state attributes
-sun.sun.elevation                         # float attribute (no cast needed)
-light.kitchen_front.brightness            # brightness attribute
+sun.sun.elevation  # float attribute (no cast needed)
+light.kitchen_front.brightness  # brightness attribute
 
 # Dynamic entity name
-all_errors = [state.get(e) for e in state.names("input_text")
-              if e.startswith("input_text.error_")]
-active_errors = [s for s in all_errors if s != '']
+all_errors = [
+    state.get(e) for e in state.names("input_text") if e.startswith("input_text.error_")
+]
+active_errors = [s for s in all_errors if s != ""]
 ```

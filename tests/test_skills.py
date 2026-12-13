@@ -14,8 +14,8 @@ SKILLS = HERE.parent / ".agent" / "skills"
 for folder in SKILLS.glob("ha-pyscript*"):
     sys.path.insert(0, str(folder / "scripts"))
 
-import analyze_automations as converter  # noqa: E402
-import ha  # noqa: E402
+import analyze_automations as converter
+import ha
 
 
 def render(auto, **kwargs):
@@ -33,13 +33,13 @@ class Conversion(unittest.TestCase):
     def test_restart_and_hold(self):
         trigger = Mock(side_effect=lambda *a, **kw: lambda f: f)
         outputs = Mock()
-        env = dict(
-            state_trigger=trigger,
-            task=outputs.task,
-            light=outputs.light,
-            input_boolean=SimpleNamespace(auto="off"),
-        )
-        exec(render(self.hall), env)
+        env = {
+            "state_trigger": trigger,
+            "task": outputs.task,
+            "light": outputs.light,
+            "input_boolean": SimpleNamespace(auto="off"),
+        }
+        exec(render(self.hall), env)  # noqa: S102 - trusted synthetic fixture with mocked services
         trigger.assert_called_once_with(
             "binary_sensor.hall.old == 'on' and binary_sensor.hall == 'off'",
             state_hold=120,
@@ -65,7 +65,7 @@ class Conversion(unittest.TestCase):
 
     def test_disabled_and_event(self):
         self.button["triggers"].append(
-            dict(trigger="state", entity_id=["light.x", "light.y"], enabled=False)
+            {"trigger": "state", "entity_id": ["light.x", "light.y"], "enabled": False}
         )
         code = render(self.button)
         node = ast.parse(code).body[0]
@@ -81,12 +81,14 @@ class Conversion(unittest.TestCase):
             "at: 20:30:00\nstate: off\nenabled: false",
             Loader=converter.AutomationLoader,
         )
-        self.assertEqual(item, dict(at="20:30:00", state="off", enabled=False))
+        self.assertEqual(item, {"at": "20:30:00", "state": "off", "enabled": False})
 
     def test_numeric_edges_per_entity(self):
-        self.hall["trigger"] = dict(
-            trigger="numeric_state", entity_id=["sensor.a", "sensor.b"], above=5
-        )
+        self.hall["trigger"] = {
+            "trigger": "numeric_state",
+            "entity_id": ["sensor.a", "sensor.b"],
+            "above": 5,
+        }
         decorators = ast.parse(render(self.hall)).body[0].decorator_list
         self.assertEqual(len(decorators), 2)
         for d in decorators:
@@ -95,16 +97,16 @@ class Conversion(unittest.TestCase):
             self.assertFalse(
                 eval(
                     d.args[0].value,
-                    dict(sensor=SimpleNamespace(a="unknown", b="unavailable")),
+                    {"sensor": SimpleNamespace(a="unknown", b="unavailable")},
                 )
             )
 
     def test_incomplete_drafts_are_inert(self):
         for change in [
-            dict(mode="queued"),
-            dict(condition=dict(condition="template", value_template="{{ x }}")),
-            dict(action={"delay": "{{ duration }}"}),
-            dict(action={"action": "light.turn_off", "target": {"area_id": "room"}}),
+            {"mode": "queued"},
+            {"condition": {"condition": "template", "value_template": "{{ x }}"}},
+            {"action": {"delay": "{{ duration }}"}},
+            {"action": {"action": "light.turn_off", "target": {"area_id": "room"}}},
         ]:
             draft = render(dict(self.hall, **change))
             self.assertIn("TODO", draft)
@@ -171,12 +173,12 @@ class Control(unittest.TestCase):
     @patch.object(ha, "api")
     def test_scope(self, api):
         for change in [
-            dict(target="light.all"),
-            dict(target="remote.tv"),
-            dict(data='{"entity_id":"light.other"}'),
-            dict(data='{"area_id":"elsewhere"}'),
-            dict(expect=None),
-            dict(service="light.toggle"),
+            {"target": "light.all"},
+            {"target": "remote.tv"},
+            {"data": '{"entity_id":"light.other"}'},
+            {"data": '{"area_id":"elsewhere"}'},
+            {"expect": None},
+            {"service": "light.toggle"},
         ]:
             with self.assertRaises(ValueError):
                 ha.call(SimpleNamespace(**{**vars(self.args), **change, "apply": True}))

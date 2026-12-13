@@ -8,8 +8,8 @@ import shlex
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode
 from pathlib import Path
+from urllib.parse import urlencode
 
 import inventory
 
@@ -78,7 +78,7 @@ def call(args):
     data = json.loads(args.data)
     expected_attrs = json.loads(args.expect_attrs)
     if not isinstance(expected_attrs, dict):
-        raise ValueError("--expect-attrs needs a JSON object")
+        raise TypeError("--expect-attrs needs a JSON object")
     if service not in FIELDS or service.split(".")[0] != target.split(".")[0]:
         raise ValueError("Unsupported action or target domain")
     if (
@@ -204,5 +204,5 @@ if __name__ == "__main__":
         sys.exit(
             f"SSH or HA request failed ({exc.returncode}). Check alias, add-on, API and target. For writes re-read before retrying."
         )
-    except (ValueError, OSError) as exc:
+    except (ValueError, TypeError, OSError) as exc:
         sys.exit(str(exc))

@@ -1,20 +1,20 @@
 """Offline checks against generated scripts and deliberately broken variants."""
 
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1] / ".agent/skills"
 for skill in ("ha-pyscript", "ha-pyscript-converter"):
     sys.path.insert(0, str(ROOT / skill / "scripts"))
 
-import analyze_automations as converter  # noqa: E402
-import inventory  # noqa: E402
-import lint_pyscript as lint  # noqa: E402
-import scenarios  # noqa: E402
+import analyze_automations as converter
+import inventory
+import lint_pyscript as lint
+import scenarios
 
 
 def snapshot():
@@ -34,15 +34,17 @@ def snapshot():
             ("light.lamp", {}),
             ("binary_sensor.door", {}),
             ("timer.auto", {"duration": "0:00:00"}),
-            ("input_number.level", dict(min=0, max=4, step=2)),
-            ("input_select.mode", dict(options=["night"])),
+            ("input_number.level", {"min": 0, "max": 4, "step": 2}),
+            ("input_select.mode", {"options": ["night"]}),
         ]
     ]
     services = [
-        dict(
-            domain=domain,
-            services={name: {"fields": {"value": {}, "option": {}}} for name in names},
-        )
+        {
+            "domain": domain,
+            "services": {
+                name: {"fields": {"value": {}, "option": {}}} for name in names
+            },
+        }
         for domain, names in [
             ("light", ["turn_on", "turn_off"]),
             ("timer", ["start"]),
@@ -143,9 +145,9 @@ def stop(**kwargs):
     def test_generated_hold(self):
         source = converter.render_group(
             [
-                dict(
-                    alias="Auto",
-                    triggers=[
+                {
+                    "alias": "Auto",
+                    "triggers": [
                         {
                             "trigger": "state",
                             "entity_id": "binary_sensor.door",
@@ -153,7 +155,7 @@ def stop(**kwargs):
                             "for": {"seconds": 5},
                         }
                     ],
-                    actions=[
+                    "actions": [
                         {
                             "action": "light.turn_on",
                             "target": {"entity_id": "light.lamp"},
@@ -164,14 +166,14 @@ def stop(**kwargs):
                             "target": {"entity_id": "light.lamp"},
                         },
                     ],
-                )
+                }
             ],
             "test.py",
         )
         self.assertEqual(self.check(source), set())
-        case = dict(
-            initial={"binary_sensor.door": "off", "light.lamp": "off"},
-            steps=[
+        case = {
+            "initial": {"binary_sensor.door": "off", "light.lamp": "off"},
+            "steps": [
                 {"set": {"binary_sensor.door": "on"}},
                 {"advance": 4},
                 {"set": {"binary_sensor.door": "off"}},
@@ -183,8 +185,8 @@ def stop(**kwargs):
                 {"advance": 10},
                 {"expect": {"light.lamp": "off"}},
             ],
-            off_within={"light.lamp": 10},
-        )
+            "off_within": {"light.lamp": 10},
+        }
         for order in ("immediate", "queued"):
             scenarios.play(self.file, case, order)
             with self.assertRaises(AssertionError):
@@ -204,9 +206,9 @@ def expired(**kwargs):
         for order in ("immediate", "queued"):
             scenarios.play(
                 self.file,
-                dict(
-                    initial={"input_number.level": 0},
-                    steps=[
+                {
+                    "initial": {"input_number.level": 0},
+                    "steps": [
                         {"set": {"input_number.level": 1}},
                         {"advance": 8},
                         {"set": {"input_number.level": 2}},
@@ -221,7 +223,7 @@ def expired(**kwargs):
                             ]
                         },
                     ],
-                ),
+                },
                 order,
             )
 
@@ -238,9 +240,9 @@ def stop():
     task.unique("a")
     light.lamp.turn_off()
 """)
-        case = dict(
-            initial={},
-            steps=[
+        case = {
+            "initial": {},
+            "steps": [
                 {"call": "start"},
                 {"advance": 2},
                 {"call": "stop"},
@@ -249,8 +251,8 @@ def stop():
                 {"expect": {"light.lamp": "on"}},
                 {"advance": 2},
             ],
-            off_within={"light.lamp": 5},
-        )
+            "off_within": {"light.lamp": 5},
+        }
         scenarios.play(self.file, case, "queued")
         for steps in ([], [{"call": "start"}, {"reload": True}, {"advance": 5}]):
             with self.assertRaises(AssertionError):
@@ -261,11 +263,11 @@ def stop():
         with self.assertRaisesRegex(AssertionError, "no off observed"):
             scenarios.play(
                 self.file,
-                dict(
-                    initial={"light.lamp": "off"},
-                    steps=[{"call": "start"}],
-                    off_within={"light.lamp": 10},
-                ),
+                {
+                    "initial": {"light.lamp": "off"},
+                    "steps": [{"call": "start"}],
+                    "off_within": {"light.lamp": 10},
+                },
                 "queued",
             )
 
@@ -279,17 +281,17 @@ def pulse():
 """)
         scenarios.play(
             self.file,
-            dict(
-                initial={},
-                steps=[
+            {
+                "initial": {},
+                "steps": [
                     {"call": "pulse"},
                     {"advance": 2},
                     {"call": "pulse"},
                     {"advance": 3},
                     {"calls": ["light.lamp.turn_on", "light.lamp.turn_off"]},
                 ],
-                off_within={"light.lamp": 5},
-            ),
+                "off_within": {"light.lamp": 5},
+            },
             "queued",
         )
 
@@ -323,9 +325,9 @@ def stop(**kwargs):
         for order in ("immediate", "queued"):
             scenarios.play(
                 self.file,
-                dict(
-                    initial={"binary_sensor.door": "on"},
-                    steps=[
+                {
+                    "initial": {"binary_sensor.door": "on"},
+                    "steps": [
                         {"advance": 4},
                         {"reload": True},
                         {"advance": 4},
@@ -346,7 +348,7 @@ def stop(**kwargs):
                         },
                         {"expect": {"light.lamp": "off"}},
                     ],
-                    off_within={"light.lamp": 2},
-                ),
+                    "off_within": {"light.lamp": 2},
+                },
                 order,
             )

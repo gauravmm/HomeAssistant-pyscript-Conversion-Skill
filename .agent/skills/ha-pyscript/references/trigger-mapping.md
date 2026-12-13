@@ -55,15 +55,20 @@ Conditions become early-return guards at the top of the function:
 ```python
 def my_func(**kwargs):
     # State checks
-    if input_select.lighting_mode not in ['evening', 'night']: return
-    if light.kitchen_front != 'on': return
+    if input_select.lighting_mode not in ["evening", "night"]:
+        return
+    if light.kitchen_front != "on":
+        return
 
     # Numeric checks — cast to float/int explicitly
-    if not (float(sensor.luminance) < 15): return
-    if not (float(sensor.luminance) < float(input_number.dim_threshold)): return
+    if not (float(sensor.luminance) < 15):
+        return
+    if not (float(sensor.luminance) < float(input_number.dim_threshold)):
+        return
 
     # Combined
-    if not (input_boolean.flag == 'on' or float(sensor.luminance) < 15): return
+    if not (input_boolean.flag == "on" or float(sensor.luminance) < 15):
+        return
 ```
 
 ---
@@ -78,12 +83,14 @@ light.kitchen_front.turn_on(brightness_pct=100)
 light.kitchen_front.turn_off()
 input_number.kitchen_light_level.set_value(value=2)
 input_boolean.motion_flag.turn_on()
-timer.my_timer.start(duration="900")      # seconds
+timer.my_timer.start(duration="900")  # seconds
 timer.my_timer.start(duration="0:15:0")  # H:M:S
 timer.my_timer.cancel()
 
 # Single entity — service syntax (always valid)
-light.turn_on(entity_id="light.kitchen_front", brightness_pct=100, color_temp_kelvin=5400)
+light.turn_on(
+    entity_id="light.kitchen_front", brightness_pct=100, color_temp_kelvin=5400
+)
 light.turn_off(entity_id="light.kitchen_front")
 
 # Multiple entities — always use service syntax
@@ -94,8 +101,8 @@ light.turn_off(entity_id=["light.a", "light.b"])
 ### Delays
 
 ```python
-task.sleep(30)       # sleep N seconds (float OK)
-task.sleep(0.1)      # debounce
+task.sleep(30)  # sleep N seconds (float OK)
+task.sleep(0.1)  # debounce
 ```
 
 ### Branching
@@ -138,10 +145,7 @@ Use distinct names for independent work and share a name only for intentional ca
 Wait for a condition or timeout (returns `{'trigger_type': ...}` with trigger_type set to timeout on expiry):
 
 ```python
-result = task.wait_until(
-    state_trigger="binary_sensor.motion == 'off'",
-    timeout=900
-)
+result = task.wait_until(state_trigger="binary_sensor.motion == 'off'", timeout=900)
 # Check result["trigger_type"] == "timeout"
 ```
 
@@ -153,5 +157,11 @@ Add to every pyscript file for IDE support (ignored at runtime):
 
 ```python
 from stubs.pyscript_builtins import event_trigger, state_trigger, task, time_trigger
-from stubs.pyscript_generated import light, timer, input_number, input_select, input_boolean
+from stubs.pyscript_generated import (
+    light,
+    timer,
+    input_number,
+    input_select,
+    input_boolean,
+)
 ```

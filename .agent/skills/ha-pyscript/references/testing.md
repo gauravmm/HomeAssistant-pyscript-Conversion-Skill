@@ -38,6 +38,7 @@ For each activation path identify what owns the actuator and what ends that owne
 |---|---|
 | Bounded activation | Run every on path, including toggle, helper changes, startup and schedule. Check just before and at the deadline. Use off_within and check the final state. |
 | No stale work | Close, reopen, retrigger or restart a timer before expiry. The old deadline must have no effect. Same-value helper writes must not retrigger. |
+| One owner per state | Run the same request with immediate and queued dispatch. Assert the flag, timer, requested level and output agree. Repeat the same level manually, inject an old expiry and verify the next valid expiry still works after a new claim. |
 | Manual control wins | Change level, turn off or clear ownership during an active countdown. Inject a late finish event and check the exact calls. |
 | Continuous conditions | Interrupt a hold one second early. Re-enter and require a full interval. Try unavailable, missing attributes, and unrelated updates. |
 | Correct scope | Send adjacent button presses, wrong endpoints and unrelated timer IDs. Expect zero calls. Verify the exact ordered targets and arguments on a match. |

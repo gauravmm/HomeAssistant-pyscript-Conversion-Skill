@@ -13,6 +13,12 @@ Work in the target automation project. Resolve scripts and references relative t
 2. Use [live inspection and controls](references/live.md) to find candidates, compare actual states and attributes across transitions, check service fields and preview a change. With no HA connection use supplied traces and stubs, and identify what still needs live verification.
 3. Write down the activating transition, disqualifying states, timing, restart behavior and action target. Distinguish an entity's state from a changing attribute. Android TV can report power on while the foreground app changes. A cast player can be off at the same time.
 
+## Give each state one owner
+
+For every shared helper, timer or actuator, identify which automation decides its value. Route competing requests through that policy. Several handlers can implement the same policy when the handoff is explicit. Keep the physical light dispatcher focused on applying the requested level. A level of 1 alone cannot tell it whether a person or motion requested the light.
+
+On manual takeover, release automatic control and cancel pending work even if the value stays the same. On expiry, recheck ownership and the current conditions. See [the kitchen ownership example](references/decisions.md#one-owner-per-state) and test both event orders.
+
 ## Choose the behavior
 
 - For continuous truth use `state_hold` in seconds. Put every cancellation condition in the expression. Add `state_check_now=True` only when an already true expression should start counting at load. A reload starts a fresh interval. Use `state_hold_false=0` for entry into a range.

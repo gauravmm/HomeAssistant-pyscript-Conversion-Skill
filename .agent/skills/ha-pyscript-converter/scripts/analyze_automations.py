@@ -29,13 +29,13 @@ is generated from HA Developer Tools → Template using:
   {%- endfor %}
 """
 
-import sys
+import argparse
 import keyword
 import math
 import re
-import argparse
-from pathlib import Path
+import sys
 from collections import defaultdict
+from pathlib import Path
 
 try:
     import yaml
@@ -205,7 +205,7 @@ AutomationLoader.yaml_implicit_resolvers = {
     for k, items in yaml.SafeLoader.yaml_implicit_resolvers.items()
 }
 AutomationLoader.add_implicit_resolver(
-    "tag:yaml.org,2002:bool", re.compile("^(true|false)$", re.I), list("tTfF")
+    "tag:yaml.org,2002:bool", re.compile("^(true|false)$", re.IGNORECASE), list("tTfF")
 )
 AutomationLoader.add_implicit_resolver(
     "tag:yaml.org,2002:int", re.compile(r"^[-+]?(0|[1-9][0-9]*)$"), list("+-0123456789")
