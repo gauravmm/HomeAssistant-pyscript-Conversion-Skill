@@ -1,0 +1,134 @@
+[
+  {
+    "name": "A fresh hold starts on load and restarts after playback",
+    "initial": {
+      "remote.prismplus_p4ka": {
+        "state": "on",
+        "attributes": {
+          "current_activity": "com.google.android.apps.tv.dreamx"
+        }
+      }
+    },
+    "steps": [
+      {
+        "advance": 1740
+      },
+      {
+        "set": {
+          "remote.prismplus_p4ka": {
+            "state": "on",
+            "attributes": {
+              "current_activity": "player"
+            }
+          }
+        }
+      },
+      {
+        "advance": 120
+      },
+      {
+        "set": {
+          "remote.prismplus_p4ka": {
+            "state": "on",
+            "attributes": {
+              "current_activity": "com.google.android.apps.tv.dreamx"
+            }
+          }
+        }
+      },
+      {
+        "advance": 1799
+      },
+      {
+        "calls": []
+      },
+      {
+        "advance": 1
+      },
+      {
+        "calls": [
+          "remote.prismplus_p4ka.turn_off"
+        ]
+      },
+      {
+        "expect": {
+          "remote.prismplus_p4ka": "off"
+        }
+      }
+    ]
+  },
+  {
+    "name": "Lost connectivity cancels the pending shutdown",
+    "initial": {
+      "remote.prismplus_p4ka": {
+        "state": "on",
+        "attributes": {
+          "current_activity": "com.google.android.apps.tv.dreamx"
+        }
+      }
+    },
+    "steps": [
+      {
+        "advance": 1799
+      },
+      {
+        "set": {
+          "remote.prismplus_p4ka": "unavailable"
+        }
+      },
+      {
+        "advance": 1
+      },
+      {
+        "calls": []
+      }
+    ]
+  },
+  {
+    "name": "Reload starts a fresh hold, volume updates do not reset it",
+    "initial": {
+      "remote.prismplus_p4ka": {
+        "state": "on",
+        "attributes": {
+          "current_activity": "com.google.android.apps.tv.dreamx"
+        }
+      }
+    },
+    "steps": [
+      {
+        "advance": 1200
+      },
+      {
+        "reload": true
+      },
+      {
+        "advance": 100
+      },
+      {
+        "set": {
+          "remote.prismplus_p4ka": {
+            "state": "on",
+            "attributes": {
+              "current_activity": "com.google.android.apps.tv.dreamx",
+              "volume_level": 0.2
+            }
+          }
+        }
+      },
+      {
+        "advance": 1699
+      },
+      {
+        "calls": []
+      },
+      {
+        "advance": 1
+      },
+      {
+        "calls": [
+          "remote.prismplus_p4ka.turn_off"
+        ]
+      }
+    ]
+  }
+]

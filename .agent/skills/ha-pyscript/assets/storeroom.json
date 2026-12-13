@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Every activation ends within 20 minutes, including reopen",
+    "initial": {"binary_sensor.storeroom_door": "off", "light.storeroom": "off"},
+    "steps": [
+      {"set": {"binary_sensor.storeroom_door": "on"}},
+      {"advance": 100},
+      {"set": {"binary_sensor.storeroom_door": "off"}},
+      {"expect": {"light.storeroom": "off"}},
+      {"advance": 100},
+      {"set": {"binary_sensor.storeroom_door": "on"}},
+      {"advance": 1199},
+      {"expect": {"light.storeroom": "on"}},
+      {"advance": 1},
+      {"expect": {"light.storeroom": "off"}},
+      {"calls": ["light.storeroom.turn_on", "light.storeroom.turn_off", "light.storeroom.turn_on", "light.storeroom.turn_off"]}
+    ],
+    "off_within": {"light.storeroom": 1200}
+  }
+]

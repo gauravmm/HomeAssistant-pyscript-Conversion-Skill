@@ -1,6 +1,6 @@
 ---
 name: ha-pyscript
-description: Write, debug and test Home Assistant PyScript automations, inspect live HA entities, history and services, or sync scripts and stubs. For YAML migration use ha-pyscript-converter.
+description: Write, debug and test Home Assistant PyScript automations, inspect live HA entities, history and services, lint generated PyScript, test timed behavior, or sync scripts and stubs. For YAML migration use ha-pyscript-converter.
 ---
 
 # Home Assistant PyScript
@@ -23,5 +23,7 @@ Work in the target automation project. Resolve scripts and references relative t
 ## Implement and verify
 
 Use explicit imports from `stubs.pyscript_builtins` and `stubs.pyscript_generated` where the project supports them. Check method names against `modules/stubs/pyscript_generated.py`. Use domain service calls for multiple targets. Stubs describe names and signatures, not live values. Treat state strings like `unknown` and `unavailable` separately from off or zero. Guard numeric conversions. Pass `**kwargs` to handlers for trigger metadata.
+
+Use [cached lint and scenario tests](references/testing.md) before deployment. Run `python3 "$P/scripts/ha.py" cache` once from the automation project with P set to this skill’s absolute directory. Run `python3 "$P/scripts/lint_pyscript.py" pyscript/` offline and check dynamic IDs manually. For each on path specify its off, handoff or restoration rule. Test every timed activation against its deadline using the scenario runner on reviewed code only.
 
 Test positive, negative, unavailable and interrupted cases. Simulate rapid retriggers and reload during a hold. Check the actual decorator arguments and service target with mocks. Python compilation alone cannot check trigger strings or scheduling. Follow [deployment and rollback](references/live.md#deployment) only when requested. Report what was observed separately from what was simulated.

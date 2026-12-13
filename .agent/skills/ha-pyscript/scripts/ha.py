@@ -9,6 +9,9 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
+from pathlib import Path
+
+import inventory
 
 ENTITY = re.compile(r"[a-z][a-z0-9_]*\.[a-z0-9_]+")
 # Limit writes to one entity. No arbitrary services or additional targets.
@@ -117,6 +120,8 @@ def main():
         help="additional attribute to show (repeatable)",
     )
     sub = p.add_subparsers(dest="op", required=True)
+    cache = sub.add_parser("cache", help="Refresh private metadata for offline linting")
+    cache.add_argument("--cache", type=Path, default=inventory.DEFAULT_CACHE)
     sub.add_parser("find").add_argument("text")
     sub.add_parser("get").add_argument("target")
     sub.add_parser("service").add_argument("service")
@@ -136,6 +141,13 @@ def main():
     )
     write.add_argument("--apply", action="store_true")
     a = p.parse_args()
+    if a.op == "cache":
+        snapshot = inventory.collect(a.host, api, ssh)
+        inventory.save(a.cache, snapshot)
+        print(
+            f"{a.cache}: {len(snapshot['entities'])} entities, {len(snapshot['devices'])} devices, {len(snapshot['services'])} services"
+        )
+        return
     if a.op == "lookup":
         rows = json.loads(
             ssh(

@@ -19,6 +19,10 @@ Requires Python 3.10+, OpenSSH and an authenticated HA SSH add-on with curl, Sup
 - For conversion, save `python3 "$H" lookup` into a private CSV. Only enabled registry entries are exported as entity_id, device_id, registry entry ID. A single device may expose several entities. Verify the chosen entity with get. Restored unavailable automation entries can survive removal from YAML.
 - To refresh stale stubs when authorized, run `pyscript.generate_stubs` via Developer Tools → Actions if available. From the project root run `mkdir -p modules/stubs`, then `rsync -rvc ha:/root/config/pyscript/modules/stubs/ modules/stubs/` and `python3 "$(dirname "$H")/patch_stubs.py" modules/stubs/pyscript_generated.py`. Review changes before keeping them.
 
+## Cache metadata
+
+Use `python3 "$H" cache` from the automation project to refresh the private inventory. See [cached linting and scenario tests](testing.md) for offline use.
+
 ## Control
 
 Preview is offline. Check the action schema, current target and attached automations first. Even changing a helper can actuate devices. Use a dedicated test helper if available. Direct state injection can trigger listeners without controlling hardware and is deliberately excluded.

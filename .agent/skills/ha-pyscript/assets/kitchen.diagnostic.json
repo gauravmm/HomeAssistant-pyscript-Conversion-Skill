@@ -1,0 +1,41 @@
+[
+  {
+    "name": "Motion ownership",
+    "initial": {
+      "light.kitchen_night": "off",
+      "input_number.kitchen_light_level": 0,
+      "input_select.lighting_mode": "night",
+      "binary_sensor.kitchen_presence_occupancy": "off",
+      "sensor.luminance_kitchen": 1,
+      "input_boolean.motion_activated_kitchen_light": "off"
+    },
+    "steps": [
+      {
+        "set": {
+          "binary_sensor.kitchen_presence_occupancy": "on"
+        }
+      },
+      {
+        "expect": {
+          "light.kitchen_night": "on"
+        }
+      },
+      {
+        "set": {
+          "binary_sensor.kitchen_presence_occupancy": "off"
+        }
+      },
+      {
+        "advance": 901
+      },
+      {
+        "expect": {
+          "light.kitchen_night": "off"
+        }
+      }
+    ],
+    "off_within": {
+      "light.kitchen_night": 900
+    }
+  }
+]

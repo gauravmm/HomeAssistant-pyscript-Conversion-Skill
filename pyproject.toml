@@ -12,3 +12,7 @@ dependencies = [
     "nbstripout>=0.9.0",
     "pre-commit>=4.5.1",
 ]
+
+[tool.ruff]
+# The standalone skill scripts also run outside the HA development environment.
+target-version = "py310"

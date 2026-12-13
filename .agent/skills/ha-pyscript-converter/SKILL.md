@@ -42,6 +42,12 @@ An empty include can coexist with restored unavailable entities or automations i
 - Preserve independent trigger IDs, ZHA endpoint and command filters, automation.trigger skip_condition behavior and any external callers. A helper is appropriate when all callers and reentry semantics are accounted for.
 - Check each guard both ways, boundary times, interrupted holds, repeated triggers and manual overrides. Compare ordered service calls and targets against the original. Record unresolved cases.
 
+## Check the generated scripts
+
+With the companion installed, follow [the offline test workflow](../ha-pyscript/references/testing.md). From the automation project, refresh metadata with `python3 "$H" cache` and lint drafts without executing them using `python3 "$(dirname "$H")/lint_pyscript.py" "$D/drafts"`. Review TODOs and warnings, then scan the complete destination tree for cross-file pairings. When offline, reuse a matching private cache and report its age.
+
+For reviewed code, adapt the JSON cases to each activation path and compare the trace with the YAML. Pair each automatic on with a bounded off, explicit handoff or restoration contract. Include one failing input, an interruption and a manual override. Record anything the simulator cannot reproduce.
+
 ## Cutover
 
 For approved deployment, save the original and its enabled state. Plan the swap to avoid double firing, including auto-reload on file copy. Disable only mapped originals when authorized, account for running actions and verify the replacement. Follow [deployment and rollback](../ha-pyscript/references/live.md#deployment). Keep unrelated and unconverted YAML intact.
