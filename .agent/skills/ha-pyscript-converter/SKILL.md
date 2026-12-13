@@ -1,129 +1,47 @@
 ---
 name: ha-pyscript-converter
-description: Converts Home Assistant YAML automations to HA-Pyscript Python files. Use when asked to convert, migrate, or rewrite HA automations from YAML/JSON format to pyscript. Groups related automations into the same Python file, merges complementary automations into single functions with multiple triggers, and replaces delays with task.sleep(). The source automations are in originals/ and the output goes to the pyscript/ directory.
+description: Migrate Home Assistant YAML or JSON automations into reviewed PyScript modules. Use for conversion, grouping, resolving device IDs, checking behavioral parity and planning cutover.
 ---
 
-# HA Pyscript Converter
+# Convert Home Assistant automations
 
-Converts HA YAML automations (from `originals/`) into pyscript Python files.
+## Inventory and draft
 
-## Conversion Workflow
+Set C to this skill's absolute directory and H to the companion tool if available. Run from the automation project root. Use a fresh private directory for each batch. Prefer the supplied source when available.
 
-### Step 0: Generate stubs and UUID lookup (strongly recommended)
-
-Stubs enable method syntax and UUID resolution. **Before analyzing**, check if `modules/stubs/pyscript_generated.py` exists and is up to date, and if `originals/entity_ids.csv` exists. If either is missing, prompt the user:
-
-> Before converting, prepare two lookup files from your HA instance:
->
-> **Stubs** (enables method syntax and entity candidates):
->
-> 1. Go to [Developer Tools → Actions](http://homeassistant.local:8123/config/developer-tools/action) and run the `pyscript.generate_stubs` action.
-> 2. Sync to this machine: `rsync -rv ha:config/pyscript/modules/stubs/ modules/stubs`
->
-> **UUID lookup** (resolves opaque device/entity UUIDs to human-readable IDs):
->
-> 1. Go to [Developer Tools → Template](http://homeassistant.local:8123/config/developer-tools/template) and render this template:
->    ```jinja2
->    {% for entity in states %}
->    {{ entity.entity_id }}, {{ device_id(entity.entity_id) }}
->    {%- endfor %}
->    ```
-> 2. Copy the output and save it as `originals/entity_ids.csv`.
->
-> Once stubs are present, the analyzer will use method syntax and provide UUID candidates automatically.
-
-### Step 1-4: Analyze, plan, convert, review
-
-1. **Analyze** - run `analyze_automations.py` to cluster automations by shared entities
-2. **Plan groupings** - decide which automations belong in the same file (review clusters, merge small ones)
-3. **Convert** - write each group as a `.py` file; merge related automations into single functions
-4. **Review TODOs** - resolve device UUIDs, ZHA command strings, template conditions
-
-```bash
-uv run python .claude/skills/ha-pyscript-converter/scripts/analyze_automations.py \
-    originals/automations.yaml --output-dir tmp/
+```sh
+# From the skills checkout, before changing to the project directory
+C="$PWD/.agent/skills/ha-pyscript-converter"
+H="$C/../ha-pyscript/scripts/ha.py"
+# From the target automation project
+umask 077
+mkdir -p tmp
+D=$(mktemp -d tmp/conversion.XXXXXX)
+# When reading the attached instance
+rsync -rvc ha:/root/config/automations.yaml "$D/"
+python3 "$H" lookup > "$D/uuid_lookup.csv"
+python3 "$H" --attr id --attr restored find automation.
+python3 "$C/scripts/analyze_automations.py" "$D/automations.yaml" --output-dir "$D/drafts"
 ```
 
-Output goes to `tmp/` for review. Final files go to `pyscript/`.
+Requires Python 3.10+ and PyYAML. Offline, supply a YAML list or JSON array, omit SSH and use available stubs or CSV. Add `--stubs modules/stubs/pyscript_generated.py` for a nonstandard layout. A legacy two-column entity_id,device_id CSV only resolves devices. The third column identifies registry entries. Use `--uuid-lookup PATH` for other filenames. Verify exact matches, especially multiple entities on one device. For live instructions see the companion [inspection guide](../ha-pyscript/references/live.md).
 
-The script **auto-detects `modules/stubs/pyscript_generated.py`** if present. When stubs are loaded:
+An empty include can coexist with restored unavailable entities or automations in packages. Inspect the configured includes and source inventory before deciding scope. Never infer active behavior from an old registry name. Treat source and drafts as private data. Never execute unreviewed drafts.
 
-- Known entities use **method syntax**: `light.kitchen_front.turn_on(brightness_pct=100)`
-- UUID `device_id`/`entity_id` TODOs include **candidate entity lists** from the registry
-- Output header reads `(with stubs)` vs `(no stubs; resolve UUIDs manually)`
+## Translate one group at a time
 
-## Key Conversion Rules
+1. Record each source ID, alias, enabled status, trigger IDs, guards, ordered actions, mode and target module. Compare counts including disabled and unsupported entries. Clusters are suggestions. Keep related logic in the same file. Merge handlers only when guards, timing, concurrency and side effects agree.
+2. Review the YAML beside the draft. Resolve every TODO, disabled block, template, blueprint, device trigger and indirect target. Check nested choose order and default, conditions inside sequences, action errors and waits. A draft that compiles can still miss semantics. Preserve unsupported behavior in the original until resolved.
+3. Use [mapping examples](references/trigger-mapping.md) and [room patterns](references/patterns.md). Use the companion [worked decisions](../ha-pyscript/references/decisions.md) for cancellation, timers and ownership. Import only needed stubs. Put reviewed code in the target project's pyscript/ folder.
 
-**Triggers → decorators** (see [trigger-mapping.md](references/trigger-mapping.md)):
+## Parity checks
 
-- `trigger: state, to: 'on'` → `@state_trigger("entity == 'on'")`
-- `trigger: numeric_state, above: X, below: Y` → `@state_trigger("X < float(e) < Y")`
-- `trigger: time, at: HH:MM` → `@time_trigger("once(HH:MM)")`
-- `trigger: time_pattern` → `@time_trigger("cron(min hour * * *)")`
-- `trigger: sun, event: sunset` → `@time_trigger("once(sunset)")`
-- `trigger: event, timer.finished` → `@event_trigger("timer.finished", "entity_id == '...'")`
-- `trigger: device, domain: zha` → `@event_trigger("zha_event", "device_id == '...' and command == '...'")` ⚠️ verify command string
+- Preserve both from and to, attribute changes, unavailable transitions and duration. YAML without from/to can include attribute-only changes. For numeric crossings use independent triggers with `state_hold_false=0` per entity. Test below → inside → still inside → outside → inside. Keep strict bounds.
+- Use `state_hold` for a continuous predicate, `task.sleep` for a sequence delay. Starting a hold on reload with `state_check_now=True` changes behavior and needs a reason. Keep existing timers when external controls depend on them.
+- Default single drops the new task with `kill_me=True`. Restart cancels the old run after guards pass. Parallel permits overlap. Preserve queue ordering and max limits explicitly or defer conversion.
+- Preserve independent trigger IDs, ZHA endpoint and command filters, automation.trigger skip_condition behavior and any external callers. A helper is appropriate when all callers and reentry semantics are accounted for.
+- Check each guard both ways, boundary times, interrupted holds, repeated triggers and manual overrides. Compare ordered service calls and targets against the original. Record unresolved cases.
 
-**Conditions → early returns**:
+## Cutover
 
-```python
-def my_func(**kwargs):
-    if input_select.lighting_mode not in ['evening', 'night']: return
-    if not (float(sensor.luminance) < 15): return
-```
-
-**Actions** (prefer method syntax when entity is known from stubs):
-
-- `delay:` → `task.sleep(seconds)`
-- `action: light.turn_on, target: entity_id: X` → `light.X_name.turn_on(brightness_pct=...)` (method) or `light.turn_on(entity_id="light.X_name", ...)` (service)
-- `action: light.turn_on, target: entity_id: [X, Y]` → `light.turn_on(entity_id=["light.X", "light.Y"], ...)` (lists always use service form)
-- `choose:` / `if:/then:/else:` → Python `if/elif/else`
-- `repeat: count: N` → `for _i in range(N):`
-- `action: automation.trigger` → direct function call (convert target to plain helper function)
-
-**Mode**:
-
-- `mode: single` → `task.unique('fn_name', kill_me=True)` as first line
-
-## Grouping & Merging
-
-See [patterns.md](references/patterns.md) for detailed before/after examples.
-
-**Merge into one function when:**
-
-- Same trigger entity with complementary conditions (on/off toggle pairs)
-- Same ZHA button with different press types (use multiple `@event_trigger` decorators)
-- Light level setter automations (Set 0/1/2/3) → one function dispatching on value
-
-**File organization** (one file per physical/logical system):
-
-- `kitchen.py` - all kitchen light automations (motion, buttons, level sets)
-- `dining.py` - dining area lights
-- `loft.py` - loft/upstairs lights
-- `mb_bathroom.py` - master bathroom
-- `mb_bedroom.py` - master bedroom lights + nightlight
-- `water_heater.py` - water heater automations
-- `lighting_mode.py` - global lighting mode (evening/night/day)
-- `monitoring.py` - Synology backup, error alerts
-
-## Important Caveats
-
-**Device UUIDs**: YAML uses opaque UUIDs for `device_id` and sometimes `entity_id`. Resolve to human-readable entity IDs:
-
-- Check `originals/entity_ids.csv` first (generated in Step 0) — grep for the UUID to find the matching entity IDs
-- HA UI: Settings → Devices → click device, or Developer Tools → States
-- Template: `{{ device_entities('UUID') }}` in Developer Tools → Template
-
-**ZHA commands**: The `analyze_automations.py` script marks ZHA triggers with `# TODO: narrow command`. To find the correct string:
-
-1. Developer Tools → Events → listen to `zha_event`
-2. Press the button, note the `command` field
-
-**Timer entities**: Keep existing HA timer entities (`timer.start`, `timer.cancel`, `@event_trigger("timer.finished", ...)`) unless simplifying with `task.sleep`. Mixing approaches within a system is fine.
-
-**`automation.trigger` calls**: Convert the target automation into a plain Python helper function (no decorators), then call it directly.
-
-## Reference Files
-
-- **[trigger-mapping.md](references/trigger-mapping.md)** - complete YAML→pyscript mapping tables for all trigger/condition/action types
-- **[patterns.md](references/patterns.md)** - before/after examples for complex patterns: toggle pairs, motion-activated lights, ZHA buttons, light level dispatch, disabled triggers, template conversion
+For approved deployment, save the original and its enabled state. Plan the swap to avoid double firing, including auto-reload on file copy. Disable only mapped originals when authorized, account for running actions and verify the replacement. Follow [deployment and rollback](../ha-pyscript/references/live.md#deployment). Keep unrelated and unconverted YAML intact.

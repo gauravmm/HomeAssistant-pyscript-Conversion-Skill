@@ -8,7 +8,7 @@
 @state_trigger("binary_sensor.motion == 'on'")
 @state_trigger("entity.old == 'off' and entity == 'on'")  # from/to
 @state_trigger("binary_sensor.motion")                    # any change
-@state_trigger("float(input_number.x) > 0.9 and float(input_number.x) < 1.1")
+@state_trigger("float(input_number.x) > 0.9 and float(input_number.x) < 1.1", state_hold_false=0)
 
 # Multiple entities — any one fires the trigger:
 @state_trigger("binary_sensor.motion_a == 'on'", "binary_sensor.motion_b == 'on'")
@@ -16,7 +16,7 @@
 # With hold: require state to hold for N seconds before firing:
 @state_trigger("binary_sensor.presence == 'on'", state_hold=5)
 
-# Suppress hold on false (fire immediately on 'on', hold on 'off'):
+# Trigger on entry only, rearm after false:
 @state_trigger("binary_sensor.presence == 'on'", state_hold_false=0)
 ```
 
@@ -122,27 +122,27 @@ for _i in range(5):
 
 ---
 
-## Mode → task.unique
+## Overlapping runs
 
-```python
-def my_func(**kwargs):
-    task.unique('my_func', kill_me=True)  # mode: single — new call kills old instance
-    task.unique('my_func')                # mode: restart — old kills new
-    # omit for mode: parallel or queued
-```
+| YAML mode | PyScript behavior |
+|---|---|
+| single (default) | `task.unique("handler", kill_me=True)` drops a new run while the first is active |
+| restart | Check guards then use `task.unique("handler")` to cancel the earlier run |
+| parallel | Separate tasks can overlap. Enforce any concurrency limit explicitly. |
+| queued | Implement FIFO processing and bounds or retain the original YAML. |
 
----
+Use distinct names for independent work and share a name only for intentional cancellation within a module.
 
 ## task.wait_until
 
-Wait for a condition or timeout (returns `{'trigger_type': ...}` or `None` on timeout):
+Wait for a condition or timeout (returns `{'trigger_type': ...}` with trigger_type set to timeout on expiry):
 
 ```python
 result = task.wait_until(
     state_trigger="binary_sensor.motion == 'off'",
     timeout=900
 )
-# result is None if timed out
+# Check result["trigger_type"] == "timeout"
 ```
 
 ---

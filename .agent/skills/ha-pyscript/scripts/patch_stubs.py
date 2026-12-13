@@ -4,7 +4,7 @@
 Idempotent: safe to re-run. Reports what was changed and what was already applied.
 
 Usage:
-    uv run python .claude/skills/ha-pyscript/scripts/patch_stubs.py modules/stubs/pyscript_generated.py
+    uv run python .agent/skills/ha-pyscript/scripts/patch_stubs.py modules/stubs/pyscript_generated.py
 """
 
 import sys
